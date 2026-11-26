@@ -99,16 +99,6 @@ export function TelaLogin({ onLoginSuccess }: TelaLoginProps) {
           <KeyRound className="h-4 w-4" /> Autenticar no SIGAD
         </Button>
 
-        <div className="mt-6 rounded-xl border border-slate-100 bg-slate-50 p-3 text-center text-[11px] text-slate-500">
-          <p className="flex items-center justify-center gap-1 font-semibold text-slate-700">
-            <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />
-            Controle de Acesso RBAC (PBKDF2-SHA256 + JWT)
-          </p>
-          <p className="mt-0.5">
-            Perfis homologados: <strong>pesquisador</strong> · <strong>auxiliar</strong> ·{" "}
-            <strong>arquivista</strong> · <strong>admin</strong>
-          </p>
-        </div>
       </form>
     </div>
   );
