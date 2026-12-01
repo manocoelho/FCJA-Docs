@@ -204,8 +204,7 @@ export function TelaExplorador({
               Explorador Arquivístico do Acervo
             </h2>
             <p className="mt-1 text-xs text-muted-foreground sm:text-sm">
-              Navegação multinível por Fundos e Núcleos Produtores, Plano de Classificação
-              (PCD/TTD), Unidades de Arquivamento (Dossiês) e Ciclo Vital.
+              
             </p>
           </div>
 

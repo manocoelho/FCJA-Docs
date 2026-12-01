@@ -656,8 +656,7 @@ export function TelaUpload({
             Estação de Captura & Indexação Arquivística
           </h2>
           <p className="mt-1 text-sm text-muted-foreground max-w-3xl">
-            Deposite documentos digitais com atribuição automática de Número Único de Protocolo
-            (NUP), classificação no PCD/TTD, vínculo a Dossiês e geração de hash SHA-256 (PREMIS).
+
           </p>
         </div>
 
@@ -1560,8 +1559,7 @@ export function TelaUpload({
               Gerenciamento do Acervo Capturado ({documentosUpload.length})
             </h3>
             <p className="text-sm text-muted-foreground">
-              Inspecione a Ficha Diplomática do Documento, verifique a fixidade SHA-256 (PREMIS) ou
-              edite metadados arquivísticos.
+
             </p>
           </div>
 

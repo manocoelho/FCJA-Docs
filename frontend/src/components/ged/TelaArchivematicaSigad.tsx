@@ -269,10 +269,7 @@ export function TelaArchivematicaSigad({
             Conector Automático SIGAD → Archivematica & Storage Service
           </h2>
           <p className="mt-1 text-sm text-muted-foreground max-w-3xl">
-            Geração automatizada de pacotes <code>Standard Transfer</code> com{" "}
-            <code>objects/</code>, <code>metadata/metadata.csv</code> (Dublin Core + qualificadores +
-            campos FCJA), <code>metadata/rights.csv</code> (PREMIS Rights LAI),{" "}
-            <code>metadata/premis.xml</code> (PREMIS v3) e validação FPR (1.639 formatos PRONOM).
+        
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -424,9 +421,7 @@ export function TelaArchivematicaSigad({
                   Seleção de Documentos ou Dossiê para Empacotamento SIP (Standard Transfer)
                 </h3>
                 <p className="text-xs text-muted-foreground">
-                  Selecione um Dossiê orgânico inteiro ou marque documentos individuais de Guarda
-                  Permanente. O SIGAD valida automaticamente o PUID PRONOM e gera{" "}
-                  <code>metadata.csv</code>, <code>rights.csv</code> e <code>premis.xml</code>.
+                
                 </p>
               </div>
               <span className="rounded-full bg-blue-50 px-3 py-1 text-xs font-bold text-blue-700">

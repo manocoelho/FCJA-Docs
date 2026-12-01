@@ -272,8 +272,7 @@ export function TelaDashboard({
               Centro de Comando Arquivístico (SIGAD)
             </h2>
             <p className="mt-1 text-sm text-muted-foreground">
-              Painel executivo e técnico do Arquivista: gestão do ciclo vital, PCD/TTD, dossiês,
-              fixidade SHA-256, restrições LAI/LGPD e preservação RDC-Arq.
+
             </p>
           </div>
 
