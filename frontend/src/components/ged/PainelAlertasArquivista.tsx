@@ -91,12 +91,8 @@ export function PainelAlertasArquivista({
               Diagnóstico de Conformidade CONARQ
             </span>
             <h3 className="mt-0.5 text-base font-semibold text-slate-900">
-              Mesa de Decisão do Arquivista (Ações Recomendadas)
+              Ações Recomendadas Pelo Sistema
             </h3>
-            <p className="mt-0.5 text-xs text-muted-foreground">
-              Monitoramento ativo de fixidade PREMIS, temporalidade TTD, juntada em dossiês e
-              admissão OAIS
-            </p>
           </div>
           <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-700">
             {alertas.length} diretriz(es) ativa(s)
@@ -246,16 +242,10 @@ export function PainelAlertasArquivista({
         <div>
           <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-4">
             <div>
-              <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-600">
-                Trilha de Auditoria Imutável (PREMIS & CONARQ)
-              </span>
               <h3 className="mt-0.5 flex items-center gap-2 text-base font-semibold text-slate-900">
                 <Activity className="h-4 w-4 text-emerald-600" />
                 Últimos Eventos Arquivísticos
               </h3>
-              <p className="mt-0.5 text-xs text-muted-foreground">
-                Registro cronológico de Ciclo de Vida, Preservação, Procedimentos e PCD
-              </p>
             </div>
             {onNavegarAba && temAcessoAuditoria && (
               <Button

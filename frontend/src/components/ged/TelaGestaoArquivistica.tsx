@@ -344,11 +344,6 @@ export function TelaGestaoArquivistica({
     <div className="mx-auto max-w-7xl space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-500">
       <header className="flex flex-wrap items-center justify-between gap-4 border-b border-border pb-6">
         <div>
-          <div className="flex items-center gap-2">
-            <span className="rounded-md bg-blue-600/10 px-2.5 py-0.5 text-xs font-bold uppercase tracking-wider text-blue-600">
-              {podeAcessarPcdTtd ? "Relação Orgânica & Temporalidade" : "Unidades de Arquivamento & Vínculo Orgânico"}
-            </span>
-          </div>
           <h2 className="mt-1 text-3xl font-semibold tracking-tight">
             {podeAcessarPcdTtd
               ? "Plano de Classificação (PCD), TTD & Dossiês"
@@ -356,7 +351,7 @@ export function TelaGestaoArquivistica({
           </h2>
           <p className="mt-1 text-sm text-muted-foreground">
             {podeAcessarPcdTtd
-              ? "Gestão de Unidades de Arquivamento (Dossiês/Processos), Atividades-Fim e Meio, e cálculo de prazos de guarda para recolhimento ao Archivematica."
+              ? ""
               : "Abertura, encerramento e juntada orgânica de documentos em Unidades de Arquivamento (Dossiês e Processos) dos Núcleos de Pesquisa."}
           </p>
         </div>

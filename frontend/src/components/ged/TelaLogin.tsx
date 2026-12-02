@@ -57,7 +57,7 @@ export function TelaLogin({ onLoginSuccess }: TelaLoginProps) {
           <div className="mb-4 grid h-14 w-14 place-items-center rounded-2xl bg-gradient-to-br from-blue-500 to-primary text-white shadow-xl shadow-primary/20">
             <Library className="h-7 w-7" />
           </div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900">SIGAD FCJA</h1>
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900">FCJA</h1>
           <p className="mt-1 text-xs font-bold uppercase tracking-[0.2em] text-blue-600">
             Sistema de Gestão Arquivística Digital
           </p>
@@ -96,7 +96,7 @@ export function TelaLogin({ onLoginSuccess }: TelaLoginProps) {
         {erroLogin && <p className="mt-4 text-sm text-destructive text-center">{erroLogin}</p>}
 
         <Button type="submit" className="mt-6 w-full gap-2">
-          <KeyRound className="h-4 w-4" /> Autenticar no SIGAD
+          <KeyRound className="h-4 w-4" /> Autenticar no Sistema
         </Button>
 
       </form>

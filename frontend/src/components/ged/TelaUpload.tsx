@@ -647,11 +647,6 @@ export function TelaUpload({
       {/* Cabeçalho Principal */}
       <header className="flex flex-wrap items-start justify-between gap-4 border-b border-border pb-6">
         <div>
-          <div className="flex items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 rounded-md bg-emerald-500/10 px-2.5 py-0.5 text-xs font-bold uppercase tracking-wider text-emerald-700">
-              <ShieldCheck className="h-3.5 w-3.5" /> Captura Arquivística · Fixidade SHA-256 · Compatível com SIP Archivematica
-            </span>
-          </div>
           <h2 className="mt-1 text-3xl font-semibold tracking-tight">
             Estação de Captura & Indexação Arquivística
           </h2>

@@ -210,18 +210,9 @@ export function PainelAdmin() {
   return (
     <div className="mx-auto max-w-6xl space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-500 relative">
       <header className="border-b border-border pb-6">
-        <div className="flex items-center gap-2">
-          <span className="rounded-md bg-emerald-600/10 px-2.5 py-0.5 text-xs font-bold uppercase tracking-wider text-emerald-700">
-            Controle de Acesso & Segurança
-          </span>
-        </div>
         <h2 className="mt-1 text-3xl font-semibold tracking-tight text-slate-900 flex items-center gap-3">
-          <Shield className="h-8 w-8 text-emerald-600" /> Gestão de Agentes e Perfis RBAC
+          <Shield className="h-8 w-8 text-emerald-600" /> Gerenciamento de Acessos
         </h2>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Credenciais protegidas com derivação PBKDF2-HMAC-SHA256 (600.000 iterações) e tokens JWT
-          assinados.
-        </p>
       </header>
 
       {/* Matriz de Governança RBAC do SIGAD */}
@@ -322,7 +313,7 @@ export function PainelAdmin() {
               </Select>
             </div>
             <Button type="submit" className="w-full bg-emerald-600 hover:bg-emerald-700 mt-2">
-              Cadastrar Agente no SIGAD
+              Cadastrar Agente no Sistema
             </Button>
           </form>
         </div>

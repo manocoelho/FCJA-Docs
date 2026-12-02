@@ -269,7 +269,7 @@ export function TelaDashboard({
               )}
             </div>
             <h2 className="mt-2 text-3xl font-semibold tracking-tight text-slate-900">
-              Centro de Comando Arquivístico (SIGAD)
+              Centro de Comando Arquivístico
             </h2>
             <p className="mt-1 text-sm text-muted-foreground">
 
@@ -662,10 +662,6 @@ export function TelaDashboard({
               <h3 className="mt-0.5 text-base font-semibold text-slate-900">
                 Últimos Documentos Protocolados no Escopo Atual
               </h3>
-              <p className="mt-0.5 text-xs text-muted-foreground">
-                Verificação imediata de Número de Protocolo, Classe PCD, Vínculo a Dossiê,
-                Fixidade SHA-256 e Grau de Sigilo
-              </p>
             </div>
             {onNavegarAba && (
               <div className="flex items-center gap-2">

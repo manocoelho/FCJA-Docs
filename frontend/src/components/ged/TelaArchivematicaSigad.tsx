@@ -260,13 +260,8 @@ export function TelaArchivematicaSigad({
       {/* Cabeçalho */}
       <header className="flex flex-wrap items-start justify-between gap-4 border-b border-border pb-6">
         <div>
-          <div className="flex items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 rounded-md bg-blue-500/10 px-2.5 py-0.5 text-xs font-bold uppercase tracking-wider text-blue-700">
-              <Archive className="h-3.5 w-3.5" /> Archivematica 1.18.0 · ISO 14721 (OAIS) · Resolução CONARQ nº 51/2023
-            </span>
-          </div>
           <h2 className="mt-1 text-3xl font-semibold tracking-tight">
-            Conector Automático SIGAD → Archivematica & Storage Service
+            Conector Automático → Archivematica & Storage Service
           </h2>
           <p className="mt-1 text-sm text-muted-foreground max-w-3xl">
         

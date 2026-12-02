@@ -76,9 +76,6 @@ export function PizzaNucleos({ docs }: { docs: Doc[] }) {
           <h3 className="mt-0.5 text-base font-semibold text-slate-900">
             Distribuição por Núcleo de Pesquisa
           </h3>
-          <p className="mt-0.5 text-xs text-muted-foreground">
-            Participação percentual e volume de itens documentais por núcleo produtor
-          </p>
         </div>
         <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700">
           {mapa.size} núcleo(s) ativo(s)
@@ -156,9 +153,6 @@ export function BarrasAno({ docs }: { docs: Doc[] }) {
           <h3 className="mt-0.5 text-base font-semibold text-slate-900">
             Evolução Cronológica do Acervo (Ano)
           </h3>
-          <p className="mt-0.5 text-xs text-muted-foreground">
-            Série histórica de captura discriminada entre Atividade-Fim e Atividade-Meio
-          </p>
         </div>
         <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700">
           {docs.length} doc(s)
@@ -230,9 +224,6 @@ export function BarrasTipologia({ docs }: { docs: Doc[] }) {
           <h3 className="mt-0.5 text-base font-semibold text-slate-900">
             Top Tipologias e Classes Recorrentes
           </h3>
-          <p className="mt-0.5 text-xs text-muted-foreground">
-            Classificações documentais com maior incidência no recorte atual
-          </p>
         </div>
         <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700">
           {mapa.size} espécie(s)
@@ -348,9 +339,6 @@ export function GraficoCicloVitalTtd({
           <h3 className="mt-0.5 text-base font-semibold text-slate-900">
             Ciclo Vital dos Documentos & Destinação Prevista
           </h3>
-          <p className="mt-0.5 text-xs text-muted-foreground">
-            Enquadramento normativo nas fases arquivísticas conforme Tabela de Temporalidade
-          </p>
         </div>
         <span className="rounded-full bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-800 ring-1 ring-amber-200">
           {pctPermanente}% Guarda Permanente
