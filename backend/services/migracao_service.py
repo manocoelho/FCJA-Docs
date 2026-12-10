@@ -19,6 +19,7 @@ COLUNAS_NOVAS_DOCUMENTOS = [
     ("numero_protocolo", "VARCHAR(80) DEFAULT ''"),
     ("dossie_id", "VARCHAR(50) DEFAULT ''"),
     ("codigo_dossie", "VARCHAR(80) DEFAULT ''"),
+    ("numero_volume", "INTEGER DEFAULT 1"),
     ("descricao", "VARCHAR(2000) DEFAULT ''"),
     ("autor", "VARCHAR(255) DEFAULT 'Fundação Casa de José Américo (FCJA)'"),
     ("redator", "VARCHAR(255) DEFAULT ''"),
@@ -42,6 +43,31 @@ COLUNAS_NOVAS_DOCUMENTOS = [
     ("usuario_captura", "VARCHAR(100) DEFAULT 'sistema'"),
     ("pacote_sip_id", "VARCHAR(80) DEFAULT ''"),
     ("aip_uuid_archivematica", "VARCHAR(100) DEFAULT ''"),
+    ("localizacao_fisica", "VARCHAR(500) DEFAULT ''"),
+    ("suporte_fisico", "VARCHAR(120) DEFAULT ''"),
+    ("quantidade_itens_fisicos", "VARCHAR(80) DEFAULT ''"),
+    ("status_guarda_fisica", "VARCHAR(60) DEFAULT 'DISPONIVEL_ACERVO'"),
+    ("detalhe_movimentacao_fisica", "VARCHAR(500) DEFAULT ''"),
+    ("relacoes_json", "VARCHAR(4000) DEFAULT '[]'"),
+    ("versao_atual", "VARCHAR(20) DEFAULT '1.0'"),
+    ("historico_versoes_json", "VARCHAR(4000) DEFAULT '[]'"),
+    ("assinaturas_json", "VARCHAR(4000) DEFAULT '[]'"),
+    ("eh_copia_truncada", "INTEGER DEFAULT 0"),
+    ("documento_original_id", "VARCHAR(50) DEFAULT ''"),
+    ("motivo_tarjamento", "VARCHAR(500) DEFAULT ''"),
+]
+
+COLUNAS_NOVAS_COMPONENTES_DIGITAIS = [
+    ("papel_componente", "VARCHAR(50) DEFAULT 'PRINCIPAL'"),
+    ("descricao_componente", "VARCHAR(500) DEFAULT ''"),
+]
+
+COLUNAS_NOVAS_UNIDADES_ARQUIVAMENTO = [
+    ("volumes_json", "TEXT"),
+    ("processo_principal_id", "VARCHAR(50) DEFAULT ''"),
+    ("codigo_processo_principal", "VARCHAR(80) DEFAULT ''"),
+    ("tipo_vinculo_processo", "VARCHAR(30) DEFAULT ''"),
+    ("historico_operacoes_json", "TEXT"),
 ]
 
 COLUNAS_NOVAS_CONFIG_ARCHIVEMATICA = [
@@ -128,6 +154,32 @@ def migrar_esquema_banco(engine: Engine) -> None:
                             text(f"ALTER TABLE pacotes_sip_archivematica ADD COLUMN {nome_coluna} {definicao_sql}")
                         )
                         print(f"[MIGRACAO ARCHIVEMATICA 1.18] Coluna adicionada em pacotes_sip_archivematica: {nome_coluna}")
+                    except Exception as exc:
+                        print(f"[AVISO MIGRACAO] Nao foi possivel adicionar coluna {nome_coluna}: {exc}")
+
+    if inspetor.has_table("componentes_digitais"):
+        colunas_comp = {col["name"] for col in inspetor.get_columns("componentes_digitais")}
+        with engine.begin() as conn:
+            for nome_coluna, definicao_sql in COLUNAS_NOVAS_COMPONENTES_DIGITAIS:
+                if nome_coluna not in colunas_comp:
+                    try:
+                        conn.execute(
+                            text(f"ALTER TABLE componentes_digitais ADD COLUMN {nome_coluna} {definicao_sql}")
+                        )
+                        print(f"[MIGRACAO e-ARQ v2] Coluna adicionada em componentes_digitais: {nome_coluna}")
+                    except Exception as exc:
+                        print(f"[AVISO MIGRACAO] Nao foi possivel adicionar coluna {nome_coluna}: {exc}")
+
+    if inspetor.has_table("unidades_arquivamento"):
+        colunas_ua = {col["name"] for col in inspetor.get_columns("unidades_arquivamento")}
+        with engine.begin() as conn:
+            for nome_coluna, definicao_sql in COLUNAS_NOVAS_UNIDADES_ARQUIVAMENTO:
+                if nome_coluna not in colunas_ua:
+                    try:
+                        conn.execute(
+                            text(f"ALTER TABLE unidades_arquivamento ADD COLUMN {nome_coluna} {definicao_sql}")
+                        )
+                        print(f"[MIGRACAO e-ARQ v2] Coluna adicionada em unidades_arquivamento: {nome_coluna}")
                     except Exception as exc:
                         print(f"[AVISO MIGRACAO] Nao foi possivel adicionar coluna {nome_coluna}: {exc}")
 

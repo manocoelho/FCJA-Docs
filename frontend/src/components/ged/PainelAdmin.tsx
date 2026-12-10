@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { toast } from "sonner";
-import { Shield, Users, Trash2, Edit, Lock, CheckCircle2 } from "lucide-react";
+import { Shield, Users, Trash2, Edit, Lock, CheckCircle2, DatabaseBackup } from "lucide-react";
 
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
@@ -25,6 +25,7 @@ import {
   ModalConfirmacaoAcaoSigad,
   useConfirmacaoSigad,
 } from "@/components/ged/ModalConfirmacaoAcaoSigad";
+import { PainelBackupRestore } from "@/components/ged/PainelBackupRestore";
 
 interface UsuarioItem {
   login: string;
@@ -34,6 +35,7 @@ interface UsuarioItem {
 }
 
 export function PainelAdmin() {
+  const [abaAdmin, setAbaAdmin] = useState<"usuarios" | "backup">("usuarios");
   const [usuarios, setUsuarios] = useState<UsuarioItem[]>([]);
 
   // Estados de Criação
@@ -209,11 +211,34 @@ export function PainelAdmin() {
 
   return (
     <div className="mx-auto max-w-6xl space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-500 relative">
-      <header className="border-b border-border pb-6">
+      <header className="flex flex-wrap items-center justify-between gap-4 border-b border-border pb-6">
         <h2 className="mt-1 text-3xl font-semibold tracking-tight text-slate-900 flex items-center gap-3">
-          <Shield className="h-8 w-8 text-emerald-600" /> Gerenciamento de Acessos
+          <Shield className="h-8 w-8 text-emerald-600" /> Administração, Acessos & Cópias de Segurança
         </h2>
+        <div className="flex items-center gap-2">
+          <Button
+            variant={abaAdmin === "usuarios" ? "default" : "outline"}
+            size="sm"
+            onClick={() => setAbaAdmin("usuarios")}
+            className="gap-1.5"
+          >
+            <Users className="h-4 w-4" /> Gerenciar Agentes & RBAC
+          </Button>
+          <Button
+            variant={abaAdmin === "backup" ? "default" : "outline"}
+            size="sm"
+            onClick={() => setAbaAdmin("backup")}
+            className="gap-1.5"
+          >
+            <DatabaseBackup className="h-4 w-4" /> Backup & Restore (e-ARQ 7.1)
+          </Button>
+        </div>
       </header>
+
+      {abaAdmin === "backup" ? (
+        <PainelBackupRestore />
+      ) : (
+        <>
 
       {/* Matriz de Governança RBAC do SIGAD */}
       <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -443,6 +468,8 @@ export function PainelAdmin() {
         onFechar={fecharConfirmacao}
         onConfirmar={executarConfirmacao}
       />
+        </>
+      )}
     </div>
   );
 }

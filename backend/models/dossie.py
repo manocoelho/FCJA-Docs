@@ -27,3 +27,10 @@ class UnidadeArquivamentoModel(Base):
     data_encerramento = Column(String(20), default="")
     responsavel_abertura = Column(String(100), default="sistema")
     descricao = Column(Text, default="")
+
+    # Gestão de Volumes e Operações Formais de Processo (e-ARQ Brasil v2 - Seções 5.3 e 5.4 / EPROC4..EPROC8)
+    volumes_json = Column(Text, default="")
+    processo_principal_id = Column(String(50), default="")
+    codigo_processo_principal = Column(String(80), default="")
+    tipo_vinculo_processo = Column(String(30), default="")  # "" | "ANEXADO" | "APENSADO"
+    historico_operacoes_json = Column(Text, default="")

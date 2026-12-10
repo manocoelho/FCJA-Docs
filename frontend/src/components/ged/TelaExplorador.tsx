@@ -1366,6 +1366,7 @@ export function TelaExplorador({
       {/* Modal Completo da Ficha Descritiva e PREMIS */}
       <ModalMetadadosEarq
         doc={fichaCompletaDoc}
+        acervo={acervo}
         onClose={() => setFichaCompletaDoc(null)}
         onVerificarFixidade={onVerifyFixity}
       />

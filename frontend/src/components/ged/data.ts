@@ -1,8 +1,62 @@
+export interface ComponenteDigitalItem {
+  id: string;
+  documentoId: string;
+  ordem: number;
+  papelComponente: "PRINCIPAL" | "ANEXO" | "REPRESENTACAO_DIGITAL" | string;
+  descricaoComponente: string;
+  nomeArquivo: string;
+  ext: string;
+  formatoMime: string;
+  tamanhoBytes: number;
+  hashSha256: string;
+  algoritmoHash: string;
+  caminhoRelativo: string;
+  url: string;
+  criadoEm: string;
+  ultimaVerificacao: string;
+  statusFixidade: string;
+}
+
+export interface RelacaoDocumentoItem {
+  documentoId: string;
+  numeroProtocolo: string;
+  nome: string;
+  tipoRelacao: string;
+  nota: string;
+  registradoEm: string;
+}
+
+export interface AssinaturaEletronicaItem {
+  id: string;
+  signatarioNome: string;
+  signatarioLogin: string;
+  signatarioPapel: string;
+  motivo: string;
+  dataHora: string;
+  timestampIso: string;
+  versaoAssinada: string;
+  hashDocumentoSha256: string;
+  codigoVerificador: string;
+}
+
+export interface VersaoDocumentoItem {
+  versao: string;
+  nomeArquivo: string;
+  statusDocumento: string;
+  hashSha256: string;
+  tamanhoBytes: number;
+  url: string;
+  arquivadaEm: string;
+  arquivadaPor: string;
+  notaSubstituicao: string;
+}
+
 export type Doc = {
   id: string;
   numeroProtocolo?: string | undefined;
   dossieId?: string | number | null | undefined;
   codigoDossie?: string | undefined;
+  numeroVolume?: number | undefined;
   tipoAtividade?: string | undefined;
   codigoClassificacao?: string | undefined;
   descricaoCodigo?: string | undefined;
@@ -40,7 +94,44 @@ export type Doc = {
   usuarioCaptura?: string | undefined;
   pacoteSipId?: string | undefined;
   aipUuidArchivematica?: string | undefined;
+  // Prioridade 2 (e-ARQ Brasil v2): Múltiplos Componentes, Relações Cruzadas e Documentos Físicos/Híbridos
+  localizacaoFisica?: string | undefined;
+  suporteFisico?: string | undefined;
+  quantidadeItensFisicos?: string | undefined;
+  statusGuardaFisica?: "DISPONIVEL_ACERVO" | "EMPRESTADO_CONSULTA" | "EM_RESTAURACAO" | string | undefined;
+  detalheMovimentacaoFisica?: string | undefined;
+  relacoes?: RelacaoDocumentoItem[] | undefined;
+  totalComponentes?: number | undefined;
+  componentes?: ComponenteDigitalItem[] | undefined;
+  // Prioridade 3 (e-ARQ Brasil v2): Versões, Assinatura Eletrônica e Cópia Truncada LGPD
+  versaoAtual?: string | undefined;
+  historicoVersoes?: VersaoDocumentoItem[] | undefined;
+  assinaturas?: AssinaturaEletronicaItem[] | undefined;
+  ehCopiaTruncada?: boolean | undefined;
+  documentoOriginalId?: string | undefined;
+  motivoTarjamento?: string | undefined;
 };
+
+export const SUPORTES_FISICOS_OPCOES = [
+  "Papel Alcalino / Avulso",
+  "Manuscrito em Papel Histórico",
+  "Caderno / Livro Encadernado",
+  "Partitura Musical Impressa/Manuscrita",
+  "Fotografia em Papel / Ampliação",
+  "Negativo Fotográfico / Diapositivo",
+  "Fita Magnética / Cassete / Rolo Sonoro",
+  "Disco Vinil / Suporte Fonográfico",
+  "Mapa / Planta Cartográfica Física",
+  "Caixa-Arquivo / Maço Documental",
+] as const;
+
+export const TIPOS_RELACAO_DOCUMENTAL_OPCOES = [
+  { valor: "REFERENCIA", rotulo: "Referencia / Cita documento" },
+  { valor: "COMPLEMENTA", rotulo: "Complementa / Anexo externo de" },
+  { valor: "RESPONDE_A", rotulo: "Responde / Despacho referente a" },
+  { valor: "SUBSTITUI", rotulo: "Substitui / Retifica documento" },
+  { valor: "VERSAO_DE", rotulo: "Nova versão / Derivado de" },
+] as const;
 
 export const CLASSES_FIM_PADRAO = [
   {

@@ -16,12 +16,33 @@ from models.componente_digital import ComponenteDigitalModel
 from models.dossie import UnidadeArquivamentoModel
 from schemas.documento_schema import (
     AlteracaoSigiloSchema,
+    AssinaturaEletronicaSchema,
     DocUpdateSchema,
     EliminacaoLoteSchema,
+    MovimentacaoFisicaSchema,
     ReclassificacaoDocumentoSchema,
     RegistroAcessoDocumentoSchema,
+    RelacaoDocumentoSchema,
 )
 from core.dependencies import exigir_papeis, extrair_agente_requisicao
+from services.assinatura_versao_lgpd_service import (
+    assinar_documento_eletronicamente,
+    criar_nova_versao_documento,
+    parse_json_lista,
+    produzir_copia_truncada_lgpd,
+)
+from services.componentes_fisico_service import (
+    adicionar_componente_digital_documento,
+    capturar_documento_fisico_ou_hibrido,
+    listar_componentes_documento,
+    parse_relacoes_documento,
+    registrar_movimentacao_fisica_documento,
+    remover_componente_digital_anexo,
+    remover_relacao_entre_documentos,
+    serializar_componente,
+    verificar_fixidade_todos_componentes,
+    vincular_relacao_entre_documentos,
+)
 from services.fixidade_service import (
     calcular_hash_sha256,
     identificar_formato_e_genero,
@@ -72,16 +93,31 @@ def listar_documentos(request: Request = None):
 
     with database.SessionLocal() as db:
         documentos = db.query(DocumentoModel).all()
+        todos_comps = (
+            db.query(ComponenteDigitalModel)
+            .order_by(ComponenteDigitalModel.ordem.asc())
+            .all()
+        )
+        comps_por_doc: dict[str, list[dict]] = {}
+        for comp in todos_comps:
+            comps_por_doc.setdefault(comp.documento_id, []).append(
+                serializar_componente(comp, base_atual)
+            )
+
         for doc in documentos:
             url_doc = doc.url or ""
             if request and url_doc and "localhost:8000" in url_doc and "localhost:8000" not in base_atual:
                 url_doc = url_doc.replace("http://localhost:8000", base_atual)
+
+            lista_comps = comps_por_doc.get(doc.id, [])
+            meio_doc = doc.meio or "DIGITAL"
 
             documentos_formatados.append({
                 "id": doc.id or "",
                 "numeroProtocolo": doc.numero_protocolo or "",
                 "dossieId": doc.dossie_id or "",
                 "codigoDossie": doc.codigo_dossie or "",
+                "numeroVolume": getattr(doc, "numero_volume", 1) or 1,
                 "nome": doc.nome or "",
                 "ext": doc.ext or "",
                 "categoria": doc.categoria or "",
@@ -103,7 +139,7 @@ def listar_documentos(request: Request = None):
                 "destinatario": doc.destinatario or "",
                 "genero": doc.genero or "Textual",
                 "statusDocumento": doc.status_documento or "ORIGINAL",
-                "meio": doc.meio or "DIGITAL",
+                "meio": meio_doc,
                 "faseArquivistica": doc.fase_arquivistica or "CORRENTE",
                 "prazoCorrenteAnos": doc.prazo_corrente_anos if doc.prazo_corrente_anos is not None else 2,
                 "prazoIntermediariaAnos": doc.prazo_intermediaria_anos if doc.prazo_intermediaria_anos is not None else 3,
@@ -119,6 +155,22 @@ def listar_documentos(request: Request = None):
                 "usuarioCaptura": doc.usuario_captura or "sistema",
                 "pacoteSipId": doc.pacote_sip_id or "",
                 "aipUuidArchivematica": doc.aip_uuid_archivematica or "",
+                # Prioridade 2: Múltiplos Componentes Digitais, Relações Cruzadas e Acervo Físico/Híbrido
+                "localizacaoFisica": getattr(doc, "localizacao_fisica", "") or "",
+                "suporteFisico": getattr(doc, "suporte_fisico", "") or "",
+                "quantidadeItensFisicos": getattr(doc, "quantidade_itens_fisicos", "") or "",
+                "statusGuardaFisica": getattr(doc, "status_guarda_fisica", "DISPONIVEL_ACERVO") or "DISPONIVEL_ACERVO",
+                "detalheMovimentacaoFisica": getattr(doc, "detalhe_movimentacao_fisica", "") or "",
+                "relacoes": parse_relacoes_documento(getattr(doc, "relacoes_json", "[]")),
+                "totalComponentes": len(lista_comps) if lista_comps else (0 if meio_doc == "NAO_DIGITAL" else 1),
+                "componentes": lista_comps,
+                # Prioridade 3: Controle de Versões, Assinatura Eletrônica e Cópia Truncada LGPD
+                "versaoAtual": getattr(doc, "versao_atual", "1.0") or "1.0",
+                "historicoVersoes": parse_json_lista(getattr(doc, "historico_versoes_json", "[]")),
+                "assinaturas": parse_json_lista(getattr(doc, "assinaturas_json", "[]")),
+                "ehCopiaTruncada": bool(getattr(doc, "eh_copia_truncada", 0)),
+                "documentoOriginalId": getattr(doc, "documento_original_id", "") or "",
+                "motivoTarjamento": getattr(doc, "motivo_tarjamento", "") or "",
             })
 
     return documentos_formatados
@@ -208,12 +260,14 @@ def upload_documento(
 
         dossie_id_final = dossie_vinculado.id if dossie_vinculado else ""
         codigo_dossie_final = dossie_vinculado.codigo_dossie if dossie_vinculado else ""
+        volume_dossie_final = (dossie_vinculado.volume_atual or 1) if dossie_vinculado else 1
 
         novo_doc = DocumentoModel(
             id=doc_id,
             numero_protocolo=numero_protocolo,
             dossie_id=dossie_id_final,
             codigo_dossie=codigo_dossie_final,
+            numero_volume=volume_dossie_final,
             tipo_atividade=tipo_atividade,
             codigo_classificacao=codigo_classificacao,
             descricao_codigo=descricao_codigo,
@@ -254,6 +308,8 @@ def upload_documento(
             id=str(uuid.uuid4()),
             documento_id=doc_id,
             ordem=1,
+            papel_componente="PRINCIPAL",
+            descricao_componente="Componente digital principal da captura",
             nome_arquivo=nome,
             ext=ext,
             formato_mime=formato_mime,
@@ -457,7 +513,8 @@ def atualizar_documento(
         doc.categoria = dados.categoria
         doc.ano = dados.ano
         doc.nucleo = dados.nucleo
-        doc.url = url_nova
+        if doc.url or (doc.meio or "DIGITAL").upper() != "NAO_DIGITAL":
+            doc.url = url_nova
 
         if dados.descricao is not None:
             doc.descricao = dados.descricao.strip()
@@ -471,10 +528,19 @@ def atualizar_documento(
             doc.hipotese_legal = dados.hipotese_legal
         if dados.previsao_desclassificacao is not None:
             doc.previsao_desclassificacao = dados.previsao_desclassificacao
+        if dados.localizacao_fisica is not None:
+            doc.localizacao_fisica = dados.localizacao_fisica.strip()
+        if dados.suporte_fisico is not None:
+            doc.suporte_fisico = dados.suporte_fisico.strip()
+        if dados.quantidade_itens_fisicos is not None:
+            doc.quantidade_itens_fisicos = dados.quantidade_itens_fisicos.strip()
 
         comp = (
             db.query(ComponenteDigitalModel)
-            .filter(ComponenteDigitalModel.documento_id == doc_id)
+            .filter(
+                ComponenteDigitalModel.documento_id == doc_id,
+                ComponenteDigitalModel.ordem == 1,
+            )
             .first()
         )
         if comp:
@@ -816,22 +882,12 @@ def verificar_fixidade_documento(
             raise HTTPException(status_code=404, detail="Documento não encontrado")
 
         caminho_fisico = montar_caminho_fisico(doc)
-        resultado = verificar_fixidade_arquivo(caminho_fisico, doc.hash_sha256 or "")
-
-        if resultado["status_fixidade"] == "HASH_INICIALIZADO":
-            doc.hash_sha256 = resultado["hash_calculado"]
-
-        doc.fixidade_verificada = 1 if resultado["integro"] else 0
-        doc.ultima_verificacao_fixidade = resultado["verificado_em"]
-
-        comp = (
-            db.query(ComponenteDigitalModel)
-            .filter(ComponenteDigitalModel.documento_id == doc.id)
-            .first()
+        resultado = verificar_fixidade_todos_componentes(
+            db=db,
+            doc=doc,
+            caminho_fisico_padrao=caminho_fisico,
+            pasta_arquivos=database.PASTA_ARQUIVOS,
         )
-        if comp:
-            comp.ultima_verificacao = resultado["verificado_em"]
-            comp.status_fixidade = "INTEGRO" if resultado["integro"] else resultado["status_fixidade"]
 
         registrar_evento(
             db=db,
@@ -887,13 +943,12 @@ def verificar_fixidade_lote(
 
         for doc in documentos:
             caminho_fisico = montar_caminho_fisico(doc)
-            res = verificar_fixidade_arquivo(caminho_fisico, doc.hash_sha256 or "")
-
-            if res["status_fixidade"] == "HASH_INICIALIZADO":
-                doc.hash_sha256 = res["hash_calculado"]
-
-            doc.fixidade_verificada = 1 if res["integro"] else 0
-            doc.ultima_verificacao_fixidade = res["verificado_em"]
+            res = verificar_fixidade_todos_componentes(
+                db=db,
+                doc=doc,
+                caminho_fisico_padrao=caminho_fisico,
+                pasta_arquivos=database.PASTA_ARQUIVOS,
+            )
 
             if res["integro"]:
                 integros += 1
@@ -995,3 +1050,368 @@ def servir_arquivo_dinamico(caminho_arquivo: str):
         raise HTTPException(status_code=404, detail="Arquivo não encontrado no armazenamento atual")
 
     return FileResponse(caminho_absoluto_arquivo)
+
+
+# ==============================================================================
+# PRIORIDADE 2 (e-ARQ BRASIL v2): MÚLTIPLOS COMPONENTES DIGITAIS, RELAÇÕES
+# CRUZADAS (1.29) E DOCUMENTOS NÃO DIGITAIS / HÍBRIDOS (2.4, 3.4, 5.5)
+# ==============================================================================
+
+
+@router.get("/api/documentos/{doc_id}/componentes")
+def get_componentes_documento(doc_id: str, request: Request = None):
+    base_atual = get_base_url(request)
+    with database.SessionLocal() as db:
+        doc = db.query(DocumentoModel).filter(DocumentoModel.id == doc_id).first()
+        if not doc:
+            raise HTTPException(status_code=404, detail="Documento não encontrado")
+        return listar_componentes_documento(db=db, doc_id=doc_id, base_url=base_atual)
+
+
+@router.post("/api/documentos/{doc_id}/componentes")
+def post_componente_digital_documento(
+    doc_id: str,
+    file: UploadFile = File(...),
+    nome_arquivo: str = Form(""),
+    papel_componente: str = Form("ANEXO"),
+    descricao_componente: str = Form(""),
+    authorization: Optional[str] = Header(None),
+    request: Request = None,
+):
+    """
+    Requisitos Obrigatórios e-ARQ Brasil v2 (2.1.3 e 2.1.19):
+    Vincula um componente digital adicional (anexo, planilha complementar, matriz fotográfica
+    ou representação digitalizada) a um Documento Arquivístico existente sob o mesmo NUP.
+    """
+    agente = extrair_agente_requisicao(authorization=authorization, papel_fallback="arquivista")
+    exigir_papeis(
+        agente,
+        {"auxiliar", "arquivista", "admin"},
+        "Inclusão de Componente Digital / Anexo (e-ARQ 2.1.3)",
+    )
+    base_atual = get_base_url(request)
+    ip_cliente = get_ip_cliente(request)
+
+    with database.SessionLocal() as db:
+        doc = db.query(DocumentoModel).filter(DocumentoModel.id == doc_id).first()
+        if not doc:
+            raise HTTPException(status_code=404, detail="Documento não encontrado")
+
+        return adicionar_componente_digital_documento(
+            db=db,
+            doc=doc,
+            upload_file=file,
+            nome_customizado=nome_arquivo,
+            papel_componente=papel_componente,
+            descricao_componente=descricao_componente,
+            pasta_arquivos=database.PASTA_ARQUIVOS,
+            base_url=base_atual,
+            usuario_responsavel=agente["nome"],
+            papel_usuario=agente["papel"],
+            ip_origem=ip_cliente,
+        )
+
+
+@router.delete("/api/documentos/{doc_id}/componentes/{comp_id}")
+def delete_componente_digital_anexo(
+    doc_id: str,
+    comp_id: str,
+    justificativa: str = Query(""),
+    authorization: Optional[str] = Header(None),
+    request: Request = None,
+):
+    agente = extrair_agente_requisicao(authorization=authorization, papel_fallback="arquivista")
+    exigir_papeis(
+        agente,
+        {"auxiliar", "arquivista", "admin"},
+        "Remoção de Componente Digital Complementar",
+    )
+    ip_cliente = get_ip_cliente(request)
+
+    with database.SessionLocal() as db:
+        doc = db.query(DocumentoModel).filter(DocumentoModel.id == doc_id).first()
+        if not doc:
+            raise HTTPException(status_code=404, detail="Documento não encontrado")
+
+        return remover_componente_digital_anexo(
+            db=db,
+            doc=doc,
+            componente_id=comp_id,
+            justificativa=justificativa,
+            pasta_arquivos=database.PASTA_ARQUIVOS,
+            usuario_responsavel=agente["nome"],
+            papel_usuario=agente["papel"],
+            ip_origem=ip_cliente,
+        )
+
+
+@router.post("/api/documentos/{doc_id}/relacoes")
+def post_relacao_documento(
+    doc_id: str,
+    dados: RelacaoDocumentoSchema,
+    authorization: Optional[str] = Header(None),
+    request: Request = None,
+):
+    agente = extrair_agente_requisicao(authorization=authorization, papel_fallback="arquivista")
+    exigir_papeis(
+        agente,
+        {"auxiliar", "arquivista", "admin"},
+        "Vinculação de Relação Cruzada entre Documentos (e-ARQ 1.29)",
+    )
+    ip_cliente = get_ip_cliente(request)
+
+    with database.SessionLocal() as db:
+        return vincular_relacao_entre_documentos(
+            db=db,
+            doc_origem_id=doc_id,
+            doc_alvo_id=dados.documento_alvo_id,
+            tipo_relacao=dados.tipo_relacao,
+            nota_relacao=dados.nota,
+            usuario_responsavel=agente["nome"],
+            papel_usuario=agente["papel"],
+            ip_origem=ip_cliente,
+        )
+
+
+@router.delete("/api/documentos/{doc_id}/relacoes/{alvo_id}")
+def delete_relacao_documento(
+    doc_id: str,
+    alvo_id: str,
+    authorization: Optional[str] = Header(None),
+    request: Request = None,
+):
+    agente = extrair_agente_requisicao(authorization=authorization, papel_fallback="arquivista")
+    exigir_papeis(
+        agente,
+        {"auxiliar", "arquivista", "admin"},
+        "Remoção de Relação Cruzada entre Documentos",
+    )
+    ip_cliente = get_ip_cliente(request)
+
+    with database.SessionLocal() as db:
+        return remover_relacao_entre_documentos(
+            db=db,
+            doc_origem_id=doc_id,
+            doc_alvo_id=alvo_id,
+            usuario_responsavel=agente["nome"],
+            papel_usuario=agente["papel"],
+            ip_origem=ip_cliente,
+        )
+
+
+@router.post("/api/documentos/fisico-hibrido")
+def post_capturar_documento_fisico_hibrido(
+    nome: str = Form(...),
+    meio: str = Form("NAO_DIGITAL"),
+    localizacao_fisica: str = Form(...),
+    suporte_fisico: str = Form("Papel"),
+    quantidade_itens_fisicos: str = Form("1 item físico"),
+    tipo_atividade: str = Form("Atividade-Fim"),
+    codigo_classificacao: str = Form("FIM.100.01.001"),
+    descricao_codigo: str = Form(""),
+    descricao: str = Form(""),
+    categoria: str = Form("Manuscrito / Documento Físico"),
+    genero: str = Form("Textual"),
+    ano: int = Form(2026),
+    nucleo: str = Form(...),
+    sigla: str = Form(""),
+    dossie_id: str = Form(""),
+    autor: str = Form("Fundação Casa de José Américo (FCJA)"),
+    status_documento: str = Form("ORIGINAL"),
+    nivel_acesso: str = Form("OSTENSIVO"),
+    hipotese_legal: str = Form(""),
+    file: Optional[UploadFile] = File(None),
+    authorization: Optional[str] = Header(None),
+    request: Request = None,
+):
+    """
+    Requisitos Obrigatórios e-ARQ Brasil v2 (2.4.1 a 2.4.4, 3.4.1 a 3.4.3 e 5.5.1):
+    Captura no SIGAD um documento Não Digital (físico, sem binário) ou Híbrido (físico + digital),
+    gerando NUP, classificação PCD, temporalidade TTD e topografia física obrigatória.
+    """
+    agente = extrair_agente_requisicao(authorization=authorization, papel_fallback="arquivista")
+    exigir_papeis(
+        agente,
+        {"auxiliar", "arquivista", "admin"},
+        "Captura de Documento Não Digital (Físico) ou Híbrido (e-ARQ 2.4 / 5.5)",
+    )
+    base_atual = get_base_url(request)
+    ip_cliente = get_ip_cliente(request)
+
+    with database.SessionLocal() as db:
+        return capturar_documento_fisico_ou_hibrido(
+            db=db,
+            dados={
+                "nome": nome,
+                "meio": meio,
+                "localizacao_fisica": localizacao_fisica,
+                "suporte_fisico": suporte_fisico,
+                "quantidade_itens_fisicos": quantidade_itens_fisicos,
+                "tipo_atividade": tipo_atividade,
+                "codigo_classificacao": codigo_classificacao,
+                "descricao_codigo": descricao_codigo,
+                "descricao": descricao,
+                "categoria": categoria,
+                "genero": genero,
+                "ano": ano,
+                "nucleo": nucleo,
+                "sigla": sigla,
+                "dossie_id": dossie_id,
+                "autor": autor,
+                "status_documento": status_documento,
+                "nivel_acesso": nivel_acesso,
+                "hipotese_legal": hipotese_legal,
+            },
+            upload_file=file,
+            pasta_arquivos=database.PASTA_ARQUIVOS,
+            base_url=base_atual,
+            usuario_responsavel=agente["nome"],
+            papel_usuario=agente["papel"],
+            ip_origem=ip_cliente,
+        )
+
+
+@router.post("/api/documentos/{doc_id}/movimentacao-fisica")
+def post_movimentacao_fisica_documento(
+    doc_id: str,
+    dados: MovimentacaoFisicaSchema,
+    authorization: Optional[str] = Header(None),
+    request: Request = None,
+):
+    agente = extrair_agente_requisicao(authorization=authorization, papel_fallback="arquivista")
+    exigir_papeis(
+        agente,
+        {"auxiliar", "arquivista", "admin"},
+        "Controle de Localização e Empréstimo de Acervo Físico/Híbrido (e-ARQ 5.5.3)",
+    )
+    ip_cliente = get_ip_cliente(request)
+
+    with database.SessionLocal() as db:
+        doc = db.query(DocumentoModel).filter(DocumentoModel.id == doc_id).first()
+        if not doc:
+            raise HTTPException(status_code=404, detail="Documento não encontrado")
+
+        return registrar_movimentacao_fisica_documento(
+            db=db,
+            doc=doc,
+            acao=dados.acao,
+            localizacao_fisica=dados.localizacao_fisica,
+            solicitante=dados.solicitante,
+            finalidade=dados.finalidade,
+            prazo_devolucao=dados.prazo_devolucao,
+            usuario_responsavel=agente["nome"],
+            papel_usuario=agente["papel"],
+            ip_origem=ip_cliente,
+        )
+
+
+# ==============================================================================
+# PRIORIDADE 3 (e-ARQ BRASIL v2): ASSINATURA ELETRÔNICA (7.8), CONTROLE DE
+# VERSÕES (2.1.16 / 6.2.2) E CÓPIA TRUNCADA / TARJAMENTO LGPD (7.12.5 a 7.12.9)
+# ==============================================================================
+
+
+@router.post("/api/documentos/{doc_id}/assinar")
+def post_assinar_documento(
+    doc_id: str,
+    dados: AssinaturaEletronicaSchema,
+    authorization: Optional[str] = Header(None),
+    request: Request = None,
+):
+    agente = extrair_agente_requisicao(authorization=authorization, papel_fallback="auxiliar")
+    exigir_papeis(
+        agente,
+        {"auxiliar", "arquivista", "admin"},
+        "Assinatura Eletrônica Cadastrada mediante Senha (e-ARQ 7.8.1 a 7.8.3)",
+    )
+    ip_cliente = get_ip_cliente(request)
+
+    with database.SessionLocal() as db:
+        doc = db.query(DocumentoModel).filter(DocumentoModel.id == doc_id).first()
+        if not doc:
+            raise HTTPException(status_code=404, detail="Documento não encontrado")
+
+        return assinar_documento_eletronicamente(
+            db=db,
+            doc=doc,
+            login_agente=agente.get("login") or "",
+            nome_agente=agente["nome"],
+            papel_agente=agente["papel"],
+            senha_confirmacao=dados.senha_confirmacao,
+            motivo_assinatura=dados.motivo_assinatura,
+            ip_origem=ip_cliente,
+        )
+
+
+@router.post("/api/documentos/{doc_id}/nova-versao")
+def post_nova_versao_documento(
+    doc_id: str,
+    file: UploadFile = File(...),
+    nota_versao: str = Form(...),
+    promover_para_original: bool = Form(False),
+    authorization: Optional[str] = Header(None),
+    request: Request = None,
+):
+    agente = extrair_agente_requisicao(authorization=authorization, papel_fallback="arquivista")
+    exigir_papeis(
+        agente,
+        {"auxiliar", "arquivista", "admin"},
+        "Controle de Versões de Documento (e-ARQ 2.1.16 / 6.2.2)",
+    )
+    base_atual = get_base_url(request)
+    ip_cliente = get_ip_cliente(request)
+
+    with database.SessionLocal() as db:
+        doc = db.query(DocumentoModel).filter(DocumentoModel.id == doc_id).first()
+        if not doc:
+            raise HTTPException(status_code=404, detail="Documento não encontrado")
+
+        return criar_nova_versao_documento(
+            db=db,
+            doc=doc,
+            upload_file=file,
+            nota_versao=nota_versao,
+            promover_para_original=promover_para_original,
+            pasta_arquivos=database.PASTA_ARQUIVOS,
+            base_url=base_atual,
+            usuario_responsavel=agente["nome"],
+            papel_usuario=agente["papel"],
+            ip_origem=ip_cliente,
+        )
+
+
+@router.post("/api/documentos/{doc_id}/copia-truncada")
+def post_produzir_copia_truncada(
+    doc_id: str,
+    motivo_tarjamento: str = Form(...),
+    termos_ocultar: str = Form(""),
+    file: Optional[UploadFile] = File(None),
+    authorization: Optional[str] = Header(None),
+    request: Request = None,
+):
+    agente = extrair_agente_requisicao(authorization=authorization, papel_fallback="arquivista")
+    exigir_papeis(
+        agente,
+        {"arquivista", "admin"},
+        "Produção de Cópia Truncada / Tarjamento LGPD (e-ARQ 7.12.5 a 7.12.9)",
+    )
+    base_atual = get_base_url(request)
+    ip_cliente = get_ip_cliente(request)
+
+    with database.SessionLocal() as db:
+        doc = db.query(DocumentoModel).filter(DocumentoModel.id == doc_id).first()
+        if not doc:
+            raise HTTPException(status_code=404, detail="Documento não encontrado")
+
+        return produzir_copia_truncada_lgpd(
+            db=db,
+            doc_original=doc,
+            termos_ocultar=termos_ocultar,
+            motivo_tarjamento=motivo_tarjamento,
+            upload_tarjado=file,
+            pasta_arquivos=database.PASTA_ARQUIVOS,
+            base_url=base_atual,
+            usuario_responsavel=agente["nome"],
+            papel_usuario=agente["papel"],
+            ip_origem=ip_cliente,
+        )

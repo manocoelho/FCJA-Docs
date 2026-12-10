@@ -184,6 +184,23 @@ def executar_eliminacao_controlada(
         except OSError:
             pass
 
+    # Remove também todos os arquivos físicos de componentes digitais complementares / anexos (e-ARQ 2.1.3)
+    import database as _db_cfg
+    componentes_doc = (
+        db.query(ComponenteDigitalModel)
+        .filter(ComponenteDigitalModel.documento_id == doc.id)
+        .all()
+    )
+    for comp in componentes_doc:
+        rel_parts = [p for p in (comp.caminho_relativo or "").replace("\\", "/").split("/") if p]
+        if rel_parts:
+            caminho_comp = os.path.join(_db_cfg.PASTA_ARQUIVOS, *rel_parts)
+            if os.path.isfile(caminho_comp):
+                try:
+                    os.remove(caminho_comp)
+                except OSError:
+                    pass
+
     registrar_evento(
         db=db,
         categoria_evento="CICLO_VIDA",

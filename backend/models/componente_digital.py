@@ -14,6 +14,8 @@ class ComponenteDigitalModel(Base):
     id = Column(String(50), primary_key=True, index=True)
     documento_id = Column(String(50), index=True, nullable=False)
     ordem = Column(Integer, default=1)
+    papel_componente = Column(String(50), default="PRINCIPAL")  # PRINCIPAL | ANEXO | REPRESENTACAO_DIGITAL
+    descricao_componente = Column(String(500), default="")
     nome_arquivo = Column(String(255), nullable=False)
     ext = Column(String(20), default="")
     formato_mime = Column(String(120), default="")

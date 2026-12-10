@@ -43,15 +43,19 @@ import {
 } from "@/lib/formatters";
 import { buscarClassesPcd, type ClassePcdItem } from "@/lib/pcd-dossie-api";
 import { alterarSigiloDocumento, reclassificarDocumento } from "@/lib/sigad-api";
+import { SecaoComponentesRelacoesFisico } from "@/components/ged/SecaoComponentesRelacoesFisico";
+import { SecaoAssinaturaVersaoLgpd } from "@/components/ged/SecaoAssinaturaVersaoLgpd";
 
 interface ModalMetadadosEarqProps {
   doc: Doc | null;
+  acervo?: Doc[] | undefined;
   onClose: () => void;
   onVerificarFixidade?: ((doc: Doc) => Promise<unknown>) | undefined;
 }
 
 export function ModalMetadadosEarq({
   doc,
+  acervo,
   onClose,
   onVerificarFixidade,
 }: ModalMetadadosEarqProps) {
@@ -217,7 +221,18 @@ export function ModalMetadadosEarq({
               {doc.numeroProtocolo || `ID-${doc.id.slice(0, 8)}`}
             </span>
             <span className="inline-flex items-center rounded-md bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-700">
-              {rotuloStatusDocumento(doc.statusDocumento)}
+              {rotuloStatusDocumento(doc.statusDocumento)} · v{doc.versaoAtual || "1.0"}
+            </span>
+            <span
+              className={`inline-flex items-center rounded-md px-2.5 py-1 text-xs font-semibold ${
+                (doc.meio || "DIGITAL") === "NAO_DIGITAL"
+                  ? "bg-amber-100 text-amber-900"
+                  : (doc.meio || "DIGITAL") === "HIBRIDO"
+                  ? "bg-purple-100 text-purple-900"
+                  : "bg-indigo-50 text-indigo-800"
+              }`}
+            >
+              Meio: {doc.meio || "DIGITAL"}
             </span>
             <span
               className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium ${
@@ -314,7 +329,9 @@ export function ModalMetadadosEarq({
               <div>
                 <p className="text-xs text-muted-foreground">Dossiê / Unidade de Arquivamento</p>
                 <p className="mt-0.5 font-mono text-xs font-semibold text-blue-700">
-                  {doc.codigoDossie || "Documento Avulso (Sem Dossiê)"}
+                  {doc.codigoDossie
+                    ? `${doc.codigoDossie} (Vol. ${doc.numeroVolume || 1})`
+                    : "Documento Avulso (Sem Dossiê)"}
                 </p>
               </div>
               <div>
@@ -603,7 +620,10 @@ export function ModalMetadadosEarq({
                 )}
               </div>
               <p className="mt-1 break-all font-mono text-xs text-slate-800 select-all">
-                {doc.hashSha256 || "Hash pendente de sincronização — clique em Verificar Fixidade abaixo."}
+                {(doc.meio || "DIGITAL") === "NAO_DIGITAL" && !doc.hashSha256
+                  ? `Documento Não Digital (Suporte Físico) — Localização: ${doc.localizacaoFisica || "Acervo Físico FCJA"}`
+                  : doc.hashSha256 ||
+                    "Hash pendente de sincronização — clique em Verificar Fixidade abaixo."}
               </p>
             </div>
 
@@ -628,6 +648,16 @@ export function ModalMetadadosEarq({
               </div>
             )}
           </section>
+
+          {/* 5. Múltiplos Componentes Digitais (2.1.3/2.1.19), Relações Cruzadas (1.29) e Suporte Físico/Híbrido (2.4/5.5) */}
+          <SecaoComponentesRelacoesFisico
+            doc={doc}
+            acervo={acervo}
+            onAtualizado={() => {}}
+          />
+
+          {/* 6. Assinatura Eletrônica (7.8), Controle de Versões (6.2), Cópia Truncada LGPD (7.12.5) e Tramitação (EPROC9) */}
+          <SecaoAssinaturaVersaoLgpd doc={doc} onConcluido={onClose} />
         </div>
 
         <DialogFooter className="flex flex-wrap items-center justify-between gap-2 sm:justify-between">

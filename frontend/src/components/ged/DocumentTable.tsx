@@ -471,9 +471,35 @@ export function DocumentTable({
                       {doc.codigoClassificacao || "-"}
                     </TableCell>
                     <TableCell className="max-w-[260px]">
-                      <p className="truncate font-medium" title={doc.nome}>
-                        {doc.nome}
-                      </p>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <p className="truncate font-medium" title={doc.nome}>
+                          {doc.nome}
+                        </p>
+                        {(doc.meio === "NAO_DIGITAL" || doc.meio === "HIBRIDO") && (
+                          <span
+                            className={`shrink-0 rounded px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase ${
+                              doc.meio === "NAO_DIGITAL"
+                                ? "bg-amber-100 text-amber-900"
+                                : "bg-purple-100 text-purple-900"
+                            }`}
+                            title={
+                              doc.localizacaoFisica
+                                ? `Localização Física: ${doc.localizacaoFisica}`
+                                : `Meio: ${doc.meio}`
+                            }
+                          >
+                            {doc.meio === "NAO_DIGITAL" ? "FÍSICO" : "HÍBRIDO"}
+                          </span>
+                        )}
+                        {(doc.totalComponentes || 1) > 1 && (
+                          <span
+                            className="shrink-0 rounded bg-indigo-100 px-1.5 py-0.5 font-mono text-[9px] font-bold text-indigo-800"
+                            title="Documento composto por múltiplos componentes digitais (e-ARQ 2.1.3)"
+                          >
+                            {doc.totalComponentes} comp.
+                          </span>
+                        )}
+                      </div>
                       {doc.autor && (
                         <p className="truncate text-[11px] text-muted-foreground" title={doc.autor}>
                           {doc.autor}
@@ -646,6 +672,7 @@ export function DocumentTable({
       {/* Modal Ficha Arquivística e-ARQ Brasil v2 & PREMIS */}
       <ModalMetadadosEarq
         doc={docFicha}
+        acervo={docs}
         onClose={() => setFichaDocId(null)}
         onVerificarFixidade={onVerifyFixity}
       />

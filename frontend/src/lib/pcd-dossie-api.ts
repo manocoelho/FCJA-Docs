@@ -19,6 +19,26 @@ export interface ClassePcdItem {
   criadoEm: string;
 }
 
+export interface VolumeDossieItem {
+  numero: number;
+  status: "ABERTO" | "ENCERRADO" | string;
+  dataAbertura: string;
+  dataEncerramento: string;
+  responsavelAbertura: string;
+  responsavelEncerramento: string;
+  termoEncerramento: string;
+  quantidadePecas?: number | undefined;
+}
+
+export interface TermoOperacaoProcessoItem {
+  id: string;
+  codigoEvento: string;
+  rotulo: string;
+  dataHora: string;
+  responsavel: string;
+  justificativa: string;
+}
+
 export interface DossieItem {
   id: string;
   codigoDossie: string;
@@ -30,8 +50,19 @@ export interface DossieItem {
   descricaoCodigo: string;
   destinacaoPrevista: "GUARDA_PERMANENTE" | "ELIMINACAO" | string;
   faseAtual: string;
-  statusDossie: "ABERTO" | "ENCERRADO" | "RECOLHIDO_ARCHIVEMATICA" | string;
+  statusDossie: "ABERTO" | "ENCERRADO" | "ANEXADO" | "RECOLHIDO_ARCHIVEMATICA" | string;
   volumeAtual: number;
+  volumes?: VolumeDossieItem[] | undefined;
+  processoPrincipalId?: string | undefined;
+  codigoProcessoPrincipal?: string | undefined;
+  tipoVinculoProcesso?: "" | "ANEXADO" | "APENSADO" | string | undefined;
+  unidadesVinculadas?: Array<{
+    id: string;
+    codigoDossie: string;
+    titulo: string;
+    tipoVinculo: string;
+  }> | undefined;
+  historicoOperacoes?: TermoOperacaoProcessoItem[] | undefined;
   dataAbertura: string;
   dataEncerramento: string;
   responsavelAbertura: string;
@@ -45,6 +76,8 @@ export interface DossieItem {
     categoria: string;
     ano: number;
     hashSha256: string;
+    numeroVolume?: number | undefined;
+    meio?: string | undefined;
   }>;
 }
 
@@ -315,6 +348,137 @@ export async function reclassificarDossie(
   const payload = await res.json().catch(() => ({}));
   if (!res.ok) {
     throw new Error(payload.detail || "Não foi possível reclassificar o dossiê");
+  }
+  return payload;
+}
+
+export async function abrirNovoVolumeDossie(
+  dossieId: string,
+  termoEncerramentoAnterior: string = ""
+): Promise<{
+  sucesso: boolean;
+  codigoDossie: string;
+  volumeEncerrado: number;
+  volumeAtual: number;
+  volumes: VolumeDossieItem[];
+}> {
+  const res = await fetch(
+    `${API_BASE_URL}/api/dossies/${encodeURIComponent(dossieId)}/volumes`,
+    {
+      method: "POST",
+      headers: obterHeadersAuth({ "Content-Type": "application/json" }),
+      body: JSON.stringify({ termo_encerramento_anterior: termoEncerramentoAnterior }),
+    }
+  );
+  const payload = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(payload.detail || "Não foi possível abrir o novo volume");
+  }
+  return payload;
+}
+
+export async function anexarOuApensarProcesso(
+  dossiePrincipalId: string,
+  dossieAlvoId: string,
+  tipoOperacao: "ANEXACAO" | "APENSACAO",
+  justificativa: string
+): Promise<{
+  sucesso: boolean;
+  codigoEvento: string;
+  processoPrincipal: string;
+  processoAcessorio: string;
+  tipoVinculo: string;
+}> {
+  const res = await fetch(
+    `${API_BASE_URL}/api/dossies/${encodeURIComponent(dossiePrincipalId)}/anexar-apensar`,
+    {
+      method: "POST",
+      headers: obterHeadersAuth({ "Content-Type": "application/json" }),
+      body: JSON.stringify({
+        dossie_alvo_id: dossieAlvoId,
+        tipo_operacao: tipoOperacao,
+        justificativa,
+      }),
+    }
+  );
+  const payload = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(payload.detail || "Falha na operação de Anexação / Apensação");
+  }
+  return payload;
+}
+
+export async function desapensarProcesso(
+  dossieApensadoId: string,
+  justificativa: string
+): Promise<{ sucesso: boolean; codigoDossie: string; desapensadoDe: string }> {
+  const res = await fetch(
+    `${API_BASE_URL}/api/dossies/${encodeURIComponent(dossieApensadoId)}/desapensar`,
+    {
+      method: "POST",
+      headers: obterHeadersAuth({ "Content-Type": "application/json" }),
+      body: JSON.stringify({ justificativa }),
+    }
+  );
+  const payload = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(payload.detail || "Falha ao desapensar processo");
+  }
+  return payload;
+}
+
+export async function desentranharPecasDossie(
+  dossieId: string,
+  idsDocumentos: string[],
+  justificativa: string
+): Promise<{
+  sucesso: boolean;
+  codigoDossie: string;
+  pecasDesentranhadas: number;
+  termo: TermoOperacaoProcessoItem;
+}> {
+  const res = await fetch(
+    `${API_BASE_URL}/api/dossies/${encodeURIComponent(dossieId)}/desentranhar`,
+    {
+      method: "POST",
+      headers: obterHeadersAuth({ "Content-Type": "application/json" }),
+      body: JSON.stringify({ ids_documentos: idsDocumentos, justificativa }),
+    }
+  );
+  const payload = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(payload.detail || "Falha ao executar Desentranhamento formal (EPROC7)");
+  }
+  return payload;
+}
+
+export async function desmembrarPecasEmNovoProcesso(
+  dossieOrigemId: string,
+  idsDocumentos: string[],
+  tituloNovoProcesso: string,
+  justificativa: string
+): Promise<{
+  sucesso: boolean;
+  codigoOrigem: string;
+  novoDossieId: string;
+  novoCodigoDossie: string;
+  pecasDesmembradas: number;
+}> {
+  const res = await fetch(
+    `${API_BASE_URL}/api/dossies/${encodeURIComponent(dossieOrigemId)}/desmembrar`,
+    {
+      method: "POST",
+      headers: obterHeadersAuth({ "Content-Type": "application/json" }),
+      body: JSON.stringify({
+        ids_documentos: idsDocumentos,
+        titulo_novo_processo: tituloNovoProcesso,
+        justificativa,
+      }),
+    }
+  );
+  const payload = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(payload.detail || "Falha ao executar Desmembramento formal (EPROC8)");
   }
   return payload;
 }

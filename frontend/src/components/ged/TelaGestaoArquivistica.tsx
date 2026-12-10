@@ -1,11 +1,13 @@
 import { useState } from "react";
 import {
   Archive,
+  BookCopy,
   BookOpen,
   CalendarClock,
   CheckCircle2,
   FolderKanban,
   FolderPlus,
+  Inbox,
   Link2,
   Lock,
   Pencil,
@@ -55,6 +57,8 @@ import {
   ModalConfirmacaoAcaoSigad,
   useConfirmacaoSigad,
 } from "@/components/ged/ModalConfirmacaoAcaoSigad";
+import { ModalOperacoesProcesso } from "@/components/ged/ModalOperacoesProcesso";
+import { PainelTramitacoes } from "@/components/ged/PainelTramitacoes";
 
 interface TelaGestaoArquivisticaProps {
   acervo: Doc[];
@@ -84,12 +88,18 @@ export function TelaGestaoArquivistica({
     executarJuntadaDossie,
     removerDossie,
     executarReclassificacaoDossie,
+    executarAberturaVolume,
+    executarAnexacaoOuApensacao,
+    executarDesapensacao,
+    executarDesentranhamento,
+    executarDesmembramento,
   } = useGestaoArquivistica(onDocumentosAlterados);
 
-  const [abaInterna, setAbaInterna] = useState<"dossies" | "pcd" | "avaliacao">("dossies");
+  const [abaInterna, setAbaInterna] = useState<"dossies" | "pcd" | "avaliacao" | "tramitacoes">("dossies");
   const temPermissaoArquivista = podeEliminarDocumentoOficial(usuarioPapel);
   const podeAcessarPcdTtd = podeGerenciarPcdTtd(usuarioPapel);
-  const abaInternaEfetiva = podeAcessarPcdTtd ? abaInterna : "dossies";
+  const abaInternaEfetiva =
+    podeAcessarPcdTtd || abaInterna === "tramitacoes" ? abaInterna : "dossies";
   const {
     confirmacaoAtiva,
     processandoConfirmacao,
@@ -111,8 +121,9 @@ export function TelaGestaoArquivistica({
   const [dossieJuntadaAlvo, setDossieJuntadaAlvo] = useState<DossieItem | null>(null);
   const [docsSelecionadosJuntada, setDocsSelecionadosJuntada] = useState<string[]>([]);
 
-  // Estado Modal Exclusão de Dossiê
+  // Estado Modal Exclusão de Dossiê e Operações Formais de Processo/Volumes (e-ARQ Cap. 5)
   const [dossieExclusaoAlvo, setDossieExclusaoAlvo] = useState<DossieItem | null>(null);
+  const [dossieOperacoesAlvo, setDossieOperacoesAlvo] = useState<DossieItem | null>(null);
 
   // Estados Modal Nova Classe PCD/TTD
   const [modalNovaClasse, setModalNovaClasse] = useState(false);
@@ -481,7 +492,20 @@ export function TelaGestaoArquivistica({
             </Button>
           </>
         )}
+        <Button
+          variant={abaInternaEfetiva === "tramitacoes" ? "default" : "outline"}
+          size="sm"
+          onClick={() => setAbaInterna("tramitacoes")}
+          className="gap-2"
+        >
+          <Inbox className="h-4 w-4" />
+          Tramitações & Fluxo Interno (EPROC9–10)
+        </Button>
       </div>
+
+      {abaInternaEfetiva === "tramitacoes" && (
+        <PainelTramitacoes acervo={acervo} dossies={dossies} />
+      )}
 
       {/* SUB-ABA 1: DOSSIÊS E PROCESSOS (RELAÇÃO ORGÂNICA) */}
       {abaInternaEfetiva === "dossies" && (
@@ -518,6 +542,14 @@ export function TelaGestaoArquivistica({
                       >
                         {d.statusDossie}
                       </span>
+                      {d.tipoVinculoProcesso && (
+                        <span
+                          className="rounded-full bg-purple-100 px-2.5 py-0.5 text-[11px] font-bold text-purple-800"
+                          title={`Vinculado ao processo principal ${d.codigoProcessoPrincipal}`}
+                        >
+                          {d.tipoVinculoProcesso} ({d.codigoProcessoPrincipal})
+                        </span>
+                      )}
                     </div>
                   </div>
 
@@ -569,6 +601,9 @@ export function TelaGestaoArquivistica({
                               {docItem.nome}
                             </span>
                             <div className="flex items-center gap-1.5 shrink-0">
+                              <span className="rounded bg-slate-200/70 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-700">
+                                Vol. {docItem.numeroVolume || 1}
+                              </span>
                               <span className="text-[10px] text-slate-400">
                                 {docItem.categoria} ({docItem.ano})
                               </span>
@@ -608,18 +643,29 @@ export function TelaGestaoArquivistica({
                 </div>
 
                 <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-4">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => {
-                      setDossieJuntadaAlvo(d);
-                      setDocsSelecionadosJuntada(d.documentos.map((x) => x.id));
-                    }}
-                    disabled={d.statusDossie !== "ABERTO"}
-                    className="gap-1.5 text-xs"
-                  >
-                    <Link2 className="h-3.5 w-3.5" /> Juntar Documentos (Vínculo Orgânico)
-                  </Button>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        setDossieJuntadaAlvo(d);
+                        setDocsSelecionadosJuntada(d.documentos.map((x) => x.id));
+                      }}
+                      disabled={d.statusDossie !== "ABERTO"}
+                      className="gap-1.5 text-xs"
+                    >
+                      <Link2 className="h-3.5 w-3.5" /> Juntar Documentos
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setDossieOperacoesAlvo(d)}
+                      className="gap-1.5 text-xs border-purple-200 bg-purple-50/70 text-purple-900 hover:bg-purple-100"
+                      title="Gerenciar Volumes (5.4.4–5.4.9) e Operações Formais EPROC4 a EPROC8"
+                    >
+                      <BookCopy className="h-3.5 w-3.5 text-purple-700" /> Volumes & Operações
+                    </Button>
+                  </div>
 
                   <div className="flex items-center gap-1.5">
                     <Button
@@ -1453,6 +1499,17 @@ export function TelaGestaoArquivistica({
           </form>
         </DialogContent>
       </Dialog>
+
+      <ModalOperacoesProcesso
+        dossie={dossieOperacoesAlvo}
+        todosDossies={dossies}
+        onFechar={() => setDossieOperacoesAlvo(null)}
+        onAbrirNovoVolume={executarAberturaVolume}
+        onAnexarOuApensar={executarAnexacaoOuApensacao}
+        onDesapensar={executarDesapensacao}
+        onDesentranhar={executarDesentranhamento}
+        onDesmembrar={executarDesmembramento}
+      />
 
       <ModalConfirmacaoAcaoSigad
         dados={confirmacaoAtiva}

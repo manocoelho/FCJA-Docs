@@ -12,6 +12,7 @@ from typing import Any, Dict, List, Optional
 from sqlalchemy.orm import Session
 
 from models.documento import DocumentoModel
+from models.componente_digital import ComponenteDigitalModel
 from models.dossie import UnidadeArquivamentoModel
 from models.evento import EventoArquivisticoModel
 from models.pacote_sip import ConfigArchivematicaModel, PacoteSipModel
@@ -540,6 +541,17 @@ def criar_e_enviar_pacote_sip(
     codigo_sip = gerar_codigo_sip(db)
     titulo_final = (titulo or "").strip() or f"Recolhimento RDC-Arq {codigo_sip} ({nucleo_padrao})"
 
+    # Coleta todos os componentes digitais (1..N) de cada documento (e-ARQ 2.1.3 / 2.1.19)
+    comps_db = (
+        db.query(ComponenteDigitalModel)
+        .filter(ComponenteDigitalModel.documento_id.in_([str(d.id) for d in documentos]))
+        .order_by(ComponenteDigitalModel.ordem.asc())
+        .all()
+    )
+    componentes_por_doc: Dict[str, List[Any]] = {}
+    for c_obj in comps_db:
+        componentes_por_doc.setdefault(str(c_obj.documento_id), []).append(c_obj)
+
     # ETAPA 2A: Constrói fisicamente o pacote Standard Transfer + BagIt (.zip)
     resultado_bag = construir_pacote_sip_bagit(
         pasta_dados=pasta_dados,
@@ -550,6 +562,7 @@ def criar_e_enviar_pacote_sip(
         nucleo=nucleo_padrao,
         documentos=documentos,
         eventos_premis=eventos_premis,
+        componentes_por_doc=componentes_por_doc,
     )
 
     cfg = obter_config_archivematica(db)

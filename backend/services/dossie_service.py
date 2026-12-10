@@ -7,6 +7,10 @@ from models.dossie import UnidadeArquivamentoModel
 from models.documento import DocumentoModel
 from services.protocolo_service import extrair_sigla_curta
 from services.auditoria_service import registrar_evento
+from services.processos_volumes_service import (
+    obter_historico_operacoes,
+    obter_volumes_normalizados,
+)
 
 
 def gerar_codigo_dossie(db: Session, sigla_nucleo: str, nucleo: str, ano: int) -> str:
@@ -58,10 +62,17 @@ def listar_dossies(db: Session) -> list[dict]:
         if doc.dossie_id:
             docs_por_dossie.setdefault(doc.dossie_id, []).append(doc)
 
+    vinculados_por_principal: dict[str, list[UnidadeArquivamentoModel]] = {}
+    for d_aux in dossies:
+        p_id = getattr(d_aux, "processo_principal_id", "") or ""
+        if p_id:
+            vinculados_por_principal.setdefault(p_id, []).append(d_aux)
+
     resultado = []
     for d in dossies:
         vinculados = docs_por_dossie.get(d.id, [])
         tamanho_total = sum(x.tamanho or 0 for x in vinculados)
+        filhos_proc = vinculados_por_principal.get(d.id, [])
         resultado.append({
             "id": d.id,
             "codigoDossie": d.codigo_dossie,
@@ -74,7 +85,21 @@ def listar_dossies(db: Session) -> list[dict]:
             "destinacaoPrevista": d.destinacao_prevista,
             "faseAtual": d.fase_atual,
             "statusDossie": d.status_dossie,
-            "volumeAtual": d.volume_atual,
+            "volumeAtual": d.volume_atual or 1,
+            "volumes": obter_volumes_normalizados(d, vinculados),
+            "processoPrincipalId": getattr(d, "processo_principal_id", "") or "",
+            "codigoProcessoPrincipal": getattr(d, "codigo_processo_principal", "") or "",
+            "tipoVinculoProcesso": getattr(d, "tipo_vinculo_processo", "") or "",
+            "unidadesVinculadas": [
+                {
+                    "id": f.id,
+                    "codigoDossie": f.codigo_dossie,
+                    "titulo": f.titulo,
+                    "tipoVinculo": getattr(f, "tipo_vinculo_processo", "") or "",
+                }
+                for f in filhos_proc
+            ],
+            "historicoOperacoes": obter_historico_operacoes(d),
             "dataAbertura": d.data_abertura,
             "dataEncerramento": d.data_encerramento,
             "responsavelAbertura": d.responsavel_abertura,
@@ -89,6 +114,8 @@ def listar_dossies(db: Session) -> list[dict]:
                     "categoria": x.categoria or "",
                     "ano": x.ano or 2026,
                     "hashSha256": x.hash_sha256 or "",
+                    "numeroVolume": getattr(x, "numero_volume", 1) or 1,
+                    "meio": getattr(x, "meio", "DIGITAL") or "DIGITAL",
                 }
                 for x in vinculados
             ],
@@ -221,28 +248,55 @@ def juntar_documentos_ao_dossie(
     if not dossie:
         return None
 
+    from fastapi import HTTPException
+    if dossie.status_dossie != "ABERTO":
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"Requisito e-ARQ Brasil v2 (5.2.6 / 5.4.5): A unidade '{dossie.codigo_dossie}' "
+                f"encontra-se com status '{dossie.status_dossie}' e não aceita novas juntadas."
+            ),
+        )
+
+    vol_aberto = dossie.volume_atual or 1
     conjunto_ids = {str(x) for x in ids_documentos if x}
 
-    # 1. Desvincula documentos que estavam neste dossiê mas foram desmarcados pelo arquivista
+    # 1. Desvincula documentos do volume aberto que foram desmarcados;
+    # peças de volumes anteriores já encerrados exigem Desentranhamento formal (EPROC7)
     docs_atuais_dossie = (
         db.query(DocumentoModel)
         .filter(DocumentoModel.dossie_id == dossie.id)
         .all()
     )
+    ids_atuais = {str(d.id) for d in docs_atuais_dossie}
     desvinculados = 0
     for doc_atual in docs_atuais_dossie:
         if str(doc_atual.id) not in conjunto_ids:
+            vol_peca = getattr(doc_atual, "numero_volume", 1) or 1
+            if vol_peca < vol_aberto:
+                raise HTTPException(
+                    status_code=400,
+                    detail=(
+                        f"Requisito e-ARQ Brasil v2 (5.3.7 / 5.4.5): A peça '{doc_atual.nome}' pertence ao "
+                        f"Volume {vol_peca} (já encerrado). Para retirá-la, utilize a operação formal de "
+                        "Desentranhamento (EPROC7) ou Desmembramento (EPROC8) com justificativa."
+                    ),
+                )
             doc_atual.dossie_id = ""
             doc_atual.codigo_dossie = ""
+            doc_atual.numero_volume = 1
             desvinculados += 1
 
-    # 2. Vincula os documentos marcados ao dossiê
+    # 2. Vincula os documentos marcados ao volume atualmente aberto (Vol. N)
     juntados = 0
     for doc_id in conjunto_ids:
         doc = db.query(DocumentoModel).filter(DocumentoModel.id == doc_id).first()
         if doc:
+            era_novo_no_dossie = str(doc.id) not in ids_atuais
             doc.dossie_id = dossie.id
             doc.codigo_dossie = dossie.codigo_dossie
+            if era_novo_no_dossie or not getattr(doc, "numero_volume", None):
+                doc.numero_volume = vol_aberto
             juntados += 1
 
     registrar_evento(

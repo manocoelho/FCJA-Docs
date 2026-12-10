@@ -60,6 +60,7 @@ from models.pcd_ttd import ClassePcdModel  # noqa: E402
 from models.dossie import UnidadeArquivamentoModel  # noqa: E402
 from models.pacote_sip import ConfigArchivematicaModel, PacoteSipModel  # noqa: E402
 from models.usuario import UsuarioModel  # noqa: E402
+from models.tramitacao import TramitacaoModel  # noqa: E402
 
 
 def iniciar_banco():

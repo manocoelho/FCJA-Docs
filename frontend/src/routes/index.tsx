@@ -205,7 +205,13 @@ function Index() {
     }
 
     if (!doc.url) {
-      toast.info("Download indisponível", { description: "Documento de demonstração." });
+      if ((doc.meio || "").toUpperCase() === "NAO_DIGITAL") {
+        toast.info("Documento em Suporte Físico (Não Digital)", {
+          description: `Consulte o original físico em: ${doc.localizacaoFisica || "Acervo Físico FCJA"}.`,
+        });
+      } else {
+        toast.info("Download indisponível", { description: "Documento de demonstração." });
+      }
       return;
     }
     const a = document.createElement("a");
@@ -461,7 +467,43 @@ function Index() {
           </DialogHeader>
 
           <div className="flex-1 overflow-hidden rounded-md border bg-slate-50">
-            {viewDoc?.ext === "pdf" ? (
+            {viewDoc && (viewDoc.meio || "").toUpperCase() === "NAO_DIGITAL" && !viewDoc.url ? (
+              <div className="flex h-full flex-col items-center justify-center p-8">
+                <div className="max-w-xl w-full rounded-2xl border border-amber-200 bg-white p-6 shadow-sm space-y-4">
+                  <div className="flex items-center gap-2">
+                    <span className="rounded-md bg-amber-100 px-2.5 py-1 text-xs font-bold uppercase text-amber-900">
+                      Documento Não Digital (Suporte Físico — e-ARQ 2.4 / 5.5)
+                    </span>
+                    <span className="rounded-md bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700">
+                      {viewDoc.statusGuardaFisica || "DISPONIVEL_ACERVO"}
+                    </span>
+                  </div>
+                  <div>
+                    <h3 className="text-lg font-bold text-slate-900">{viewDoc.nome}</h3>
+                    <p className="text-xs text-slate-500">
+                      Núcleo: {viewDoc.nucleo} · Ano: {viewDoc.ano}
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-4 text-sm space-y-1.5">
+                    <p className="text-xs font-bold uppercase tracking-wider text-amber-900">
+                      Endereço Topográfico no Acervo Físico (earq.documento.localizacao)
+                    </p>
+                    <p className="font-semibold text-slate-900">
+                      {viewDoc.localizacaoFisica || "Acervo Físico FCJA"}
+                    </p>
+                    <p className="text-xs text-amber-900">
+                      Suporte: <strong>{viewDoc.suporteFisico || "Papel"}</strong>{" "}
+                      {viewDoc.quantidadeItensFisicos ? `(${viewDoc.quantidadeItensFisicos})` : ""}
+                    </p>
+                  </div>
+                  {viewDoc.descricao && (
+                    <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700 whitespace-pre-wrap">
+                      <strong>Descrição Contextual:</strong> {viewDoc.descricao}
+                    </div>
+                  )}
+                </div>
+              </div>
+            ) : viewDoc?.ext === "pdf" && viewDoc?.url ? (
               <iframe
                 src={resolveUrl(viewDoc?.url || "")}
                 className="h-full w-full border-0"

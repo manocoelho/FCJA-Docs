@@ -419,6 +419,7 @@ def construir_pacote_sip_bagit(
     nucleo: str,
     documentos: List[Any],
     eventos_premis: List[Dict[str, Any]],
+    componentes_por_doc: Dict[str, List[Any]] = None,
 ) -> Dict[str, Any]:
     """
     Constrói fisicamente o pacote SIP no formato **Standard Transfer** oficial do
@@ -459,112 +460,169 @@ def construir_pacote_sip_bagit(
     tamanho_total_payload = 0
     qtd_arquivos_payload = 0
 
-    # 1. Copia cada componente digital para objects/
+    # 1. Copia cada componente digital (1..N por documento — e-ARQ 2.1.3 / 2.1.19) para objects/
+    mapa_comps = componentes_por_doc or {}
     for doc in documentos:
-        ext_doc = str(getattr(doc, "ext", "") or "pdf").lower().lstrip(".")
-        nome_objeto = _sanitizar_nome_objeto(str(doc.id), str(doc.nome or ""), ext_doc)
-        destino_objeto = os.path.join(pasta_objects, nome_objeto)
+        comps_doc = mapa_comps.get(str(doc.id), [])
+        # Extrai referências cruzadas (Metadado e-ARQ 1.29 / dc.relation)
+        relacoes_nups: List[str] = []
+        try:
+            rels_raw = json.loads(getattr(doc, "relacoes_json", "[]") or "[]")
+            if isinstance(rels_raw, list):
+                for r in rels_raw:
+                    if isinstance(r, dict):
+                        alvo_id = r.get("numeroProtocolo") or r.get("documentoId") or ""
+                        tipo_r = r.get("tipoRelacao") or "REFERENCIA"
+                        if alvo_id:
+                            relacoes_nups.append(f"{tipo_r}:{alvo_id}")
+        except Exception:
+            pass
 
-        caminho_origem = _resolver_caminho_fisico_documento(pasta_arquivos, doc)
-        copiado_binario_real = False
+        # Se o documento possuir 2+ componentes digitais ou 1 componente explícito, itera sobre eles;
+        # caso contrário (ou documento NAO_DIGITAL sem binário), usa fallback do documento principal.
+        lista_alvo = comps_doc if len(comps_doc) >= 1 else [None]
 
-        if caminho_origem and os.path.isfile(caminho_origem):
-            shutil.copy2(caminho_origem, destino_objeto)
-            copiado_binario_real = True
-        else:
-            # Caso o documento seja um registro sem binário físico local, gera folha de rosto técnica
-            conteudo_espelho = (
-                f"ESPELHO DIPLOMATICO DE COMPONENTE DIGITAL — SIGAD FCJA (e-ARQ Brasil v2)\n"
-                f"========================================================================\n"
-                f"ID Documento: {doc.id}\n"
-                f"Numero Unico de Protocolo (NUP): {doc.numero_protocolo or 'N/A'}\n"
-                f"Titulo: {doc.nome}\n"
-                f"Autor / Produtor: {doc.autor or 'Fundação Casa de José Américo (FCJA)'}\n"
-                f"Nucleo: {doc.nucleo}\n"
-                f"Sigla NOBRADE: {doc.sigla}\n"
-                f"Atividade: {doc.tipo_atividade}\n"
-                f"Classe PCD: {doc.codigo_classificacao} - {doc.descricao_codigo}\n"
-                f"Dossie / Processo: {doc.codigo_dossie or dossie_codigo or 'Avulso'}\n"
-                f"Hash SHA-256 Original: {doc.hash_sha256}\n"
-                f"Pacote SIP OAIS: {codigo_sip}\n"
-            ).encode("utf-8")
-            with open(destino_objeto, "wb") as f_obj:
-                f_obj.write(conteudo_espelho)
+        for idx_comp, comp_obj in enumerate(lista_alvo, start=1):
+            if comp_obj is not None:
+                ext_doc = str(getattr(comp_obj, "ext", "") or getattr(doc, "ext", "") or "pdf").lower().lstrip(".")
+                nome_comp_orig = str(getattr(comp_obj, "nome_arquivo", "") or getattr(doc, "nome", ""))
+                ordem_comp = int(getattr(comp_obj, "ordem", idx_comp) or idx_comp)
+                papel_comp = str(getattr(comp_obj, "papel_componente", "") or ("PRINCIPAL" if ordem_comp == 1 else "ANEXO"))
+                prefixo_id = f"{doc.id}_c{ordem_comp:02d}" if len(lista_alvo) > 1 else str(doc.id)
+                nome_objeto = _sanitizar_nome_objeto(prefixo_id, nome_comp_orig, ext_doc)
+                rel_parts = [p for p in str(getattr(comp_obj, "caminho_relativo", "") or "").replace("\\", "/").split("/") if p]
+                caminho_comp = os.path.join(pasta_arquivos, *rel_parts) if rel_parts else ""
+                caminho_origem = caminho_comp if (caminho_comp and os.path.isfile(caminho_comp)) else (
+                    _resolver_caminho_fisico_documento(pasta_arquivos, doc) if ordem_comp == 1 else ""
+                )
+            else:
+                ext_doc = str(getattr(doc, "ext", "") or "txt").lower().lstrip(".")
+                if (getattr(doc, "meio", "") or "").upper() == "NAO_DIGITAL":
+                    ext_doc = "txt"
+                nome_comp_orig = str(doc.nome or "")
+                ordem_comp = 1
+                papel_comp = "SUPORTE_FISICO" if (getattr(doc, "meio", "") or "").upper() == "NAO_DIGITAL" else "PRINCIPAL"
+                nome_objeto = _sanitizar_nome_objeto(str(doc.id), nome_comp_orig, ext_doc)
+                caminho_origem = _resolver_caminho_fisico_documento(pasta_arquivos, doc)
 
-        sha256_objeto = _calcular_sha256_arquivo(destino_objeto)
-        tamanho_objeto = os.path.getsize(destino_objeto)
-        tamanho_total_payload += tamanho_objeto
-        qtd_arquivos_payload += 1
+            destino_objeto = os.path.join(pasta_objects, nome_objeto)
+            copiado_binario_real = False
 
-        # Análise FPR (Format Policy Registry) do Archivematica 1.18.0
-        regra_fpr = analisar_conformidade_fpr(ext_doc, str(doc.nome or ""))
-        formato_mime = getattr(doc, "formato_mime", "") or "application/pdf"
-        dc_type_dcmi = mapear_dc_type_dcmi(ext_doc, formato_mime)
-        data_iso = _normalizar_data_iso8601(getattr(doc, "data", ""), getattr(doc, "ano", None))
+            if caminho_origem and os.path.isfile(caminho_origem):
+                shutil.copy2(caminho_origem, destino_objeto)
+                copiado_binario_real = True
+            else:
+                # Documento físico (NAO_DIGITAL) ou registro sem binário local: gera espelho diplomático com Topografia Física
+                loc_fisica = getattr(doc, "localizacao_fisica", "") or "Não aplicável (Digital)"
+                sup_fisico = getattr(doc, "suporte_fisico", "") or "Digital"
+                conteudo_espelho = (
+                    f"ESPELHO DIPLOMATICO / REPRESENTACAO TOPOGRAFICA — SIGAD FCJA (e-ARQ Brasil v2)\n"
+                    f"=============================================================================\n"
+                    f"ID Documento: {doc.id}\n"
+                    f"Numero Unico de Protocolo (NUP): {doc.numero_protocolo or 'N/A'}\n"
+                    f"Titulo: {doc.nome} (Componente #{ordem_comp} - {papel_comp})\n"
+                    f"Meio Arquivistico: {getattr(doc, 'meio', 'DIGITAL')}\n"
+                    f"Localizacao Fisica (earq.documento.localizacao): {loc_fisica}\n"
+                    f"Suporte Fisico / Quantidade: {sup_fisico} ({getattr(doc, 'quantidade_itens_fisicos', '')})\n"
+                    f"Autor / Produtor: {doc.autor or 'Fundação Casa de José Américo (FCJA)'}\n"
+                    f"Nucleo: {doc.nucleo}\n"
+                    f"Sigla NOBRADE: {doc.sigla}\n"
+                    f"Atividade: {doc.tipo_atividade}\n"
+                    f"Classe PCD: {doc.codigo_classificacao} - {doc.descricao_codigo}\n"
+                    f"Dossie / Processo: {doc.codigo_dossie or dossie_codigo or 'Avulso'} (Vol. {getattr(doc, 'numero_volume', 1) or 1})\n"
+                    f"Hash SHA-256 Original: {doc.hash_sha256}\n"
+                    f"Pacote SIP OAIS: {codigo_sip}\n"
+                ).encode("utf-8")
+                with open(destino_objeto, "wb") as f_obj:
+                    f_obj.write(conteudo_espelho)
 
-        prazo_corr = getattr(doc, "prazo_corrente_anos", 2) or 2
-        prazo_inter = getattr(doc, "prazo_intermediaria_anos", 3) or 3
-        prazo_guarda_texto = f"Fase corrente: {prazo_corr} anos; intermediária: {prazo_inter} anos"
+            sha256_objeto = _calcular_sha256_arquivo(destino_objeto)
+            tamanho_objeto = os.path.getsize(destino_objeto)
+            tamanho_total_payload += tamanho_objeto
+            qtd_arquivos_payload += 1
 
-        nivel_acesso = str(getattr(doc, "nivel_acesso", "") or "OSTENSIVO").upper()
-        hipotese_legal = str(getattr(doc, "hipotese_legal", "") or "").strip()
-        if nivel_acesso == "OSTENSIVO":
-            dc_rights_texto = "Acesso público nos termos da Lei Federal nº 12.527/2011 (LAI)"
-            access_rights_texto = "Acesso aberto"
-        else:
-            dc_rights_texto = (
-                f"Acesso {nivel_acesso} — "
-                f"{hipotese_legal or 'Restrição legal nos termos da Lei nº 12.527/2011 (LAI) / LGPD'}"
+            # Análise FPR (Format Policy Registry) do Archivematica 1.18.0
+            regra_fpr = analisar_conformidade_fpr(ext_doc, nome_comp_orig)
+            formato_mime = (
+                (getattr(comp_obj, "formato_mime", "") if comp_obj is not None else "")
+                or getattr(doc, "formato_mime", "")
+                or "application/pdf"
             )
-            access_rights_texto = f"Restrito ({nivel_acesso})"
+            dc_type_dcmi = mapear_dc_type_dcmi(ext_doc, formato_mime)
+            data_iso = _normalizar_data_iso8601(getattr(doc, "data", ""), getattr(doc, "ano", None))
 
-        nucleo_doc = getattr(doc, "nucleo", "") or nucleo or "FCJA"
-        cod_classe = getattr(doc, "codigo_classificacao", "") or "000"
-        dcterms_is_part_of = f"Fundo FCJA / {nucleo_doc} / Classe {cod_classe}"
+            prazo_corr = getattr(doc, "prazo_corrente_anos", 2) or 2
+            prazo_inter = getattr(doc, "prazo_intermediaria_anos", 3) or 3
+            prazo_guarda_texto = f"Fase corrente: {prazo_corr} anos; intermediária: {prazo_inter} anos"
 
-        itens_empacotados.append(
-            {
-                "id": doc.id,
-                "numero_protocolo": getattr(doc, "numero_protocolo", "") or "",
-                "nome": getattr(doc, "nome", "") or "",
-                "nome_objeto": nome_objeto,
-                "ext": ext_doc,
-                "autor": getattr(doc, "autor", "") or "Fundação Casa de José Américo (FCJA)",
-                "redator": getattr(doc, "redator", "") or "",
-                "originador": getattr(doc, "originador", "") or "",
-                "ano": getattr(doc, "ano", None) or datetime.now().year,
-                "data_iso": data_iso,
-                "categoria": getattr(doc, "categoria", "") or "Documento Arquivístico",
-                "dc_type_dcmi": dc_type_dcmi,
-                "formato_mime": formato_mime,
-                "meio": getattr(doc, "meio", "") or "DIGITAL",
-                "nivel_acesso": nivel_acesso,
-                "hipotese_legal": hipotese_legal,
-                "dc_rights_texto": dc_rights_texto,
-                "access_rights_texto": access_rights_texto,
-                "dcterms_is_part_of": dcterms_is_part_of,
-                "tipo_atividade": getattr(doc, "tipo_atividade", "") or "Atividade-Fim",
-                "codigo_classificacao": cod_classe,
-                "descricao_codigo": getattr(doc, "descricao_codigo", "") or "",
-                "descricao_contextual": getattr(doc, "descricao", "") or "",
-                "prazo_guarda_texto": prazo_guarda_texto,
-                "codigo_dossie": getattr(doc, "codigo_dossie", "") or dossie_codigo or "",
-                "nucleo": nucleo_doc,
-                "sigla": getattr(doc, "sigla", "") or "FCJA",
-                "status_documento": getattr(doc, "status_documento", "") or "ORIGINAL",
-                "fase_arquivistica": "RECOLHIDO_RDC_ARQ",
-                "destinacao_prevista": getattr(doc, "destinacao_prevista", "") or "GUARDA_PERMANENTE",
-                "tamanho": tamanho_objeto,
-                "hash_sha256": getattr(doc, "hash_sha256", "") or sha256_objeto,
-                "hash_sha256_empacotado": sha256_objeto,
-                "binario_real_copiado": copiado_binario_real,
-                "fpr_puid": regra_fpr["puidPronom"],
-                "fpr_descricao": regra_fpr["descricaoFormato"],
-                "fpr_acao_preservacao": regra_fpr["acaoPreservacao"],
-                "fpr_acao_acesso": regra_fpr["acaoAcesso"],
-                "fpr_ferramenta_validacao": regra_fpr["ferramentaValidacao"],
-            }
-        )
+            nivel_acesso = str(getattr(doc, "nivel_acesso", "") or "OSTENSIVO").upper()
+            hipotese_legal = str(getattr(doc, "hipotese_legal", "") or "").strip()
+            if nivel_acesso == "OSTENSIVO":
+                dc_rights_texto = "Acesso público nos termos da Lei Federal nº 12.527/2011 (LAI)"
+                access_rights_texto = "Acesso aberto"
+            else:
+                dc_rights_texto = (
+                    f"Acesso {nivel_acesso} — "
+                    f"{hipotese_legal or 'Restrição legal nos termos da Lei nº 12.527/2011 (LAI) / LGPD'}"
+                )
+                access_rights_texto = f"Restrito ({nivel_acesso})"
+
+            nucleo_doc = getattr(doc, "nucleo", "") or nucleo or "FCJA"
+            cod_classe = getattr(doc, "codigo_classificacao", "") or "000"
+            dcterms_is_part_of = f"Fundo FCJA / {nucleo_doc} / Classe {cod_classe}"
+            titulo_item = (
+                f"{getattr(doc, 'nome', '')} [Comp. #{ordem_comp}: {nome_comp_orig}]"
+                if len(lista_alvo) > 1
+                else (getattr(doc, "nome", "") or nome_comp_orig)
+            )
+            relacao_consolidada = "; ".join(
+                [x for x in ([getattr(doc, "codigo_dossie", "") or dossie_codigo or ""] + relacoes_nups) if x]
+            ) or codigo_sip
+
+            itens_empacotados.append(
+                {
+                    "id": doc.id,
+                    "numero_protocolo": getattr(doc, "numero_protocolo", "") or "",
+                    "nome": titulo_item,
+                    "nome_objeto": nome_objeto,
+                    "ext": ext_doc,
+                    "autor": getattr(doc, "autor", "") or "Fundação Casa de José Américo (FCJA)",
+                    "redator": getattr(doc, "redator", "") or "",
+                    "originador": getattr(doc, "originador", "") or "",
+                    "ano": getattr(doc, "ano", None) or datetime.now().year,
+                    "data_iso": data_iso,
+                    "categoria": getattr(doc, "categoria", "") or "Documento Arquivístico",
+                    "dc_type_dcmi": dc_type_dcmi,
+                    "formato_mime": formato_mime,
+                    "meio": getattr(doc, "meio", "") or "DIGITAL",
+                    "nivel_acesso": nivel_acesso,
+                    "hipotese_legal": hipotese_legal,
+                    "dc_rights_texto": dc_rights_texto,
+                    "access_rights_texto": access_rights_texto,
+                    "dcterms_is_part_of": dcterms_is_part_of,
+                    "tipo_atividade": getattr(doc, "tipo_atividade", "") or "Atividade-Fim",
+                    "codigo_classificacao": cod_classe,
+                    "descricao_codigo": getattr(doc, "descricao_codigo", "") or "",
+                    "descricao_contextual": getattr(doc, "descricao", "") or "",
+                    "prazo_guarda_texto": prazo_guarda_texto,
+                    "codigo_dossie": getattr(doc, "codigo_dossie", "") or dossie_codigo or "",
+                    "relacao_dc": relacao_consolidada,
+                    "nucleo": nucleo_doc,
+                    "sigla": getattr(doc, "sigla", "") or "FCJA",
+                    "status_documento": getattr(doc, "status_documento", "") or "ORIGINAL",
+                    "fase_arquivistica": "RECOLHIDO_RDC_ARQ",
+                    "destinacao_prevista": getattr(doc, "destinacao_prevista", "") or "GUARDA_PERMANENTE",
+                    "tamanho": tamanho_objeto,
+                    "hash_sha256": (getattr(comp_obj, "hash_sha256", "") if comp_obj is not None else "") or getattr(doc, "hash_sha256", "") or sha256_objeto,
+                    "hash_sha256_empacotado": sha256_objeto,
+                    "binario_real_copiado": copiado_binario_real,
+                    "fpr_puid": regra_fpr["puidPronom"],
+                    "fpr_descricao": regra_fpr["descricaoFormato"],
+                    "fpr_acao_preservacao": regra_fpr["acaoPreservacao"],
+                    "fpr_acao_acesso": regra_fpr["acaoAcesso"],
+                    "fpr_ferramenta_validacao": regra_fpr["ferramentaValidacao"],
+                }
+            )
 
     # 2. Gera metadata/metadata.csv (Aba 2 da especificação FCJA — Dublin Core completo + dcterms + campos FCJA)
     caminho_csv = os.path.join(pasta_metadata, "metadata.csv")
@@ -592,7 +650,7 @@ def construir_pacote_sip_bagit(
                 else resumo_tecnico_dc
             )
             contribuidor_dc = item["redator"] or item["originador"] or "SIGAD FCJA"
-            relacao_dc = item["codigo_dossie"] or codigo_sip
+            relacao_dc = item.get("relacao_dc") or item["codigo_dossie"] or codigo_sip
 
             writer.writerow(
                 {

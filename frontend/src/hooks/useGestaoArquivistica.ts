@@ -1,13 +1,18 @@
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import {
+  abrirNovoVolumeDossie,
   alternarStatusClassePcd,
   alterarStatusDossie,
+  anexarOuApensarProcesso,
   buscarAvaliacaoTemporalAcervo,
   buscarClassesPcd,
   buscarDossies,
   criarClassePcd,
   criarDossie,
+  desapensarProcesso,
+  desentranharPecasDossie,
+  desmembrarPecasEmNovoProcesso,
   editarClassePcd,
   excluirClassePcd,
   excluirDossie,
@@ -255,6 +260,130 @@ export function useGestaoArquivistica(onDocumentosAlterados?: (() => void) | und
     [recarregarGestao, onDocumentosAlterados]
   );
 
+  const executarAberturaVolume = useCallback(
+    async (dossieId: string, termoEncerramentoAnterior: string) => {
+      try {
+        const res = await abrirNovoVolumeDossie(dossieId, termoEncerramentoAnterior);
+        toast.success(
+          `Volume ${res.volumeEncerrado} encerrado e Volume ${res.volumeAtual} aberto!`,
+          { description: `Unidade: ${res.codigoDossie} (e-ARQ 5.4.4 a 5.4.9)` }
+        );
+        await recarregarGestao();
+        return true;
+      } catch (erro: unknown) {
+        const msg = erro instanceof Error ? erro.message : "Erro ao abrir novo volume";
+        toast.error("Falha na abertura de volume", { description: msg });
+        return false;
+      }
+    },
+    [recarregarGestao]
+  );
+
+  const executarAnexacaoOuApensacao = useCallback(
+    async (
+      dossiePrincipalId: string,
+      dossieAlvoId: string,
+      tipoOperacao: "ANEXACAO" | "APENSACAO",
+      justificativa: string
+    ) => {
+      try {
+        const res = await anexarOuApensarProcesso(
+          dossiePrincipalId,
+          dossieAlvoId,
+          tipoOperacao,
+          justificativa
+        );
+        toast.success(
+          `[${res.codigoEvento}] ${
+            tipoOperacao === "ANEXACAO" ? "Anexação definitiva" : "Apensação provisória"
+          } concluída!`,
+          {
+            description: `${res.processoAcessorio} vinculado ao processo principal ${res.processoPrincipal}.`,
+          }
+        );
+        await recarregarGestao();
+        return true;
+      } catch (erro: unknown) {
+        const msg = erro instanceof Error ? erro.message : "Erro na operação entre processos";
+        toast.error("Operação não concluída", { description: msg });
+        return false;
+      }
+    },
+    [recarregarGestao]
+  );
+
+  const executarDesapensacao = useCallback(
+    async (dossieApensadoId: string, justificativa: string) => {
+      try {
+        const res = await desapensarProcesso(dossieApensadoId, justificativa);
+        toast.success(`[EPROC6] Processo ${res.codigoDossie} desapensado!`, {
+          description: `Termo de Desapensação registrado referente a ${res.desapensadoDe}.`,
+        });
+        await recarregarGestao();
+        return true;
+      } catch (erro: unknown) {
+        const msg = erro instanceof Error ? erro.message : "Erro ao desapensar";
+        toast.error("Falha na desapensação", { description: msg });
+        return false;
+      }
+    },
+    [recarregarGestao]
+  );
+
+  const executarDesentranhamento = useCallback(
+    async (dossieId: string, idsDocumentos: string[], justificativa: string) => {
+      try {
+        const res = await desentranharPecasDossie(dossieId, idsDocumentos, justificativa);
+        toast.success(
+          `[EPROC7] Termo de Desentranhamento emitido em ${res.codigoDossie}`,
+          {
+            description: `${res.pecasDesentranhadas} peça(s) retirada(s) formalmente e retornada(s) a Documento Avulso.`,
+          }
+        );
+        await recarregarGestao();
+        onDocumentosAlterados?.();
+        return true;
+      } catch (erro: unknown) {
+        const msg = erro instanceof Error ? erro.message : "Erro no desentranhamento";
+        toast.error("Falha no desentranhamento", { description: msg });
+        return false;
+      }
+    },
+    [recarregarGestao, onDocumentosAlterados]
+  );
+
+  const executarDesmembramento = useCallback(
+    async (
+      dossieOrigemId: string,
+      idsDocumentos: string[],
+      tituloNovoProcesso: string,
+      justificativa: string
+    ) => {
+      try {
+        const res = await desmembrarPecasEmNovoProcesso(
+          dossieOrigemId,
+          idsDocumentos,
+          tituloNovoProcesso,
+          justificativa
+        );
+        toast.success(
+          `[EPROC8] Novo processo ${res.novoCodigoDossie} constituído por Desmembramento!`,
+          {
+            description: `${res.pecasDesmembradas} peça(s) transferida(s) de ${res.codigoOrigem}.`,
+          }
+        );
+        await recarregarGestao();
+        onDocumentosAlterados?.();
+        return true;
+      } catch (erro: unknown) {
+        const msg = erro instanceof Error ? erro.message : "Erro no desmembramento";
+        toast.error("Falha no desmembramento", { description: msg });
+        return false;
+      }
+    },
+    [recarregarGestao, onDocumentosAlterados]
+  );
+
   return {
     classesPcd,
     dossies,
@@ -272,5 +401,10 @@ export function useGestaoArquivistica(onDocumentosAlterados?: (() => void) | und
     executarJuntadaDossie,
     removerDossie,
     executarReclassificacaoDossie,
+    executarAberturaVolume,
+    executarAnexacaoOuApensacao,
+    executarDesapensacao,
+    executarDesentranhamento,
+    executarDesmembramento,
   };
 }

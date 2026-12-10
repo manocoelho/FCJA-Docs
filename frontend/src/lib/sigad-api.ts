@@ -1,5 +1,6 @@
 import { API_BASE_URL } from "@/lib/api";
 import { obterHeadersAuth } from "@/lib/auth";
+import type { ComponenteDigitalItem, RelacaoDocumentoItem } from "@/components/ged/data";
 
 export const MOTIVOS_ELIMINACAO_OPCOES = [
   {
@@ -377,4 +378,170 @@ export function exportarTrilhaAuditoriaArquivo(
   a.download = `Trilha_Auditoria_SIGAD_FCJA_${carimbo}.csv`;
   a.click();
   URL.revokeObjectURL(url);
+}
+
+// ============================================================================
+// PRIORIDADE 2 (e-ARQ BRASIL v2): COMPONENTES DIGITAIS, RELAÇÕES & MEIO FÍSICO
+// ============================================================================
+
+export async function buscarComponentesDocumento(
+  docId: string
+): Promise<ComponenteDigitalItem[]> {
+  const res = await fetch(
+    `${API_BASE_URL}/api/documentos/${encodeURIComponent(docId)}/componentes`,
+    { headers: obterHeadersAuth() }
+  );
+  if (!res.ok) throw new Error("Falha ao carregar componentes digitais do documento");
+  return res.json();
+}
+
+export async function adicionarComponenteDigital(
+  docId: string,
+  file: File,
+  nomeArquivo: string,
+  papelComponente: "ANEXO" | "REPRESENTACAO_DIGITAL" | "PRINCIPAL" = "ANEXO",
+  descricaoComponente: string = ""
+): Promise<{
+  sucesso: boolean;
+  componente: ComponenteDigitalItem;
+  meioDocumento: string;
+  tamanhoTotalDocumento: number;
+  totalComponentes: number;
+}> {
+  const fd = new FormData();
+  fd.append("file", file);
+  fd.append("nome_arquivo", nomeArquivo || file.name);
+  fd.append("papel_componente", papelComponente);
+  fd.append("descricao_componente", descricaoComponente);
+
+  const res = await fetch(
+    `${API_BASE_URL}/api/documentos/${encodeURIComponent(docId)}/componentes`,
+    {
+      method: "POST",
+      headers: obterHeadersAuth(),
+      body: fd,
+    }
+  );
+  const payload = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(payload.detail || "Não foi possível anexar o componente digital");
+  }
+  return payload;
+}
+
+export async function removerComponenteDigital(
+  docId: string,
+  compId: string,
+  justificativa: string
+): Promise<{
+  sucesso: boolean;
+  meioDocumento: string;
+  tamanhoTotalDocumento: number;
+  totalComponentes: number;
+}> {
+  const params = new URLSearchParams({ justificativa });
+  const res = await fetch(
+    `${API_BASE_URL}/api/documentos/${encodeURIComponent(docId)}/componentes/${encodeURIComponent(compId)}?${params.toString()}`,
+    {
+      method: "DELETE",
+      headers: obterHeadersAuth(),
+    }
+  );
+  const payload = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(payload.detail || "Não foi possível remover o componente digital");
+  }
+  return payload;
+}
+
+export async function vincularRelacaoDocumento(
+  docId: string,
+  documentoAlvoId: string,
+  tipoRelacao: string,
+  nota: string = ""
+): Promise<{ sucesso: boolean; relacoes: RelacaoDocumentoItem[] }> {
+  const res = await fetch(
+    `${API_BASE_URL}/api/documentos/${encodeURIComponent(docId)}/relacoes`,
+    {
+      method: "POST",
+      headers: obterHeadersAuth({ "Content-Type": "application/json" }),
+      body: JSON.stringify({
+        documento_alvo_id: documentoAlvoId,
+        tipo_relacao: tipoRelacao,
+        nota,
+      }),
+    }
+  );
+  const payload = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(payload.detail || "Não foi possível vincular a relação entre documentos");
+  }
+  return payload;
+}
+
+export async function removerRelacaoDocumento(
+  docId: string,
+  alvoId: string
+): Promise<{ sucesso: boolean; relacoes: RelacaoDocumentoItem[] }> {
+  const res = await fetch(
+    `${API_BASE_URL}/api/documentos/${encodeURIComponent(docId)}/relacoes/${encodeURIComponent(alvoId)}`,
+    {
+      method: "DELETE",
+      headers: obterHeadersAuth(),
+    }
+  );
+  const payload = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(payload.detail || "Não foi possível remover a relação documental");
+  }
+  return payload;
+}
+
+export async function capturarDocumentoFisicoHibrido(
+  formData: FormData
+): Promise<Record<string, unknown>> {
+  const res = await fetch(`${API_BASE_URL}/api/documentos/fisico-hibrido`, {
+    method: "POST",
+    headers: obterHeadersAuth(),
+    body: formData,
+  });
+  const payload = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(
+      payload.detail || "Não foi possível registrar o documento físico/híbrido no SIGAD"
+    );
+  }
+  return payload;
+}
+
+export async function registrarMovimentacaoFisica(
+  docId: string,
+  dados: {
+    acao: "EMPRESTIMO_CONSULTA" | "ENVIO_RESTAURACAO" | "DEVOLUCAO_ACERVO" | "ATUALIZAR_LOCALIZACAO";
+    localizacao_fisica?: string;
+    solicitante?: string;
+    finalidade?: string;
+    prazo_devolucao?: string;
+  }
+): Promise<{
+  sucesso: boolean;
+  documentoId: string;
+  meio: string;
+  localizacaoFisica: string;
+  statusGuardaFisica: string;
+  detalheMovimentacaoFisica: string;
+}> {
+  const res = await fetch(
+    `${API_BASE_URL}/api/documentos/${encodeURIComponent(docId)}/movimentacao-fisica`,
+    {
+      method: "POST",
+      headers: obterHeadersAuth({ "Content-Type": "application/json" }),
+      body: JSON.stringify(dados),
+    }
+  );
+  const payload = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(payload.detail || "Não foi possível registrar a movimentação física");
+  }
+  return payload;
 }

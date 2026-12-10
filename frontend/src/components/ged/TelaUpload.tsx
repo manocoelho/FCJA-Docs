@@ -48,6 +48,8 @@ import {
   ModalConfirmacaoAcaoSigad,
   useConfirmacaoSigad,
 } from "@/components/ged/ModalConfirmacaoAcaoSigad";
+import { ModalCapturaFisicoHibrido } from "@/components/ged/ModalCapturaFisicoHibrido";
+import { adicionarComponenteDigital } from "@/lib/sigad-api";
 import {
   NUCLEOS,
   ANOS,
@@ -217,6 +219,8 @@ export function TelaUpload({
 
   const [filtrosUpload, setFiltrosUpload] = useState<Filtros>(INICIAL);
   const [modalFiltrosUpload, setModalFiltrosUpload] = useState(false);
+  const [modalFisicoHibrido, setModalFisicoHibrido] = useState(false);
+  const [agruparComoDocumentoComposto, setAgruparComoDocumentoComposto] = useState(false);
   const {
     confirmacaoAtiva,
     processandoConfirmacao,
@@ -421,7 +425,111 @@ export function TelaUpload({
     setEnviando(true);
     const novos: Doc[] = [];
 
-    for (const p of alvos) {
+    if (agruparComoDocumentoComposto && alvos.length >= 2) {
+      const principal = alvos[0]!;
+      const anexos = alvos.slice(1);
+
+      setPendentes((prev) =>
+        prev.map((x) => (x.id === principal.id ? { ...x, status: "enviando", progresso: 50 } : x))
+      );
+
+      const ano = new Date(`${principal.data}T12:00:00`).getFullYear();
+      const sufixo = principal.file.name.split(".").pop()?.toLowerCase() ?? "";
+      const ext = EXT_POR_SUFIXO[sufixo] ?? "pdf";
+      const categoria = principal.tipo || "Relatório";
+
+      const formData = new FormData();
+      formData.append("file", principal.file);
+      formData.append("nome", principal.nomeCustomizado);
+      formData.append("ext", ext);
+      formData.append("tipo_atividade", principal.tipoAtividade);
+      formData.append("codigo_classificacao", principal.codigo);
+      formData.append("descricao_codigo", principal.descricao);
+      formData.append("descricao", principal.descricaoContextual || "");
+      formData.append("categoria", categoria);
+      formData.append("ano", String(ano));
+      formData.append("nucleo", principal.nucleo);
+      formData.append("sigla", principal.sigla);
+      formData.append("autor", principal.autor || "Fundação Casa de José Américo (FCJA)");
+      formData.append("status_documento", principal.statusDocumento || "ORIGINAL");
+      formData.append("nivel_acesso", principal.nivelAcesso || "OSTENSIVO");
+      formData.append("hipotese_legal", principal.hipoteseLegal || "");
+      if (principal.dossieId !== null && principal.dossieId !== undefined) {
+        formData.append("dossie_id", String(principal.dossieId));
+      }
+      formData.append("usuario_responsavel", usuarioLogado || "sistema");
+      formData.append("papel_usuario", usuarioPapel || "");
+
+      try {
+        const res = await fetch(`${API_BASE_URL}/api/upload`, {
+          method: "POST",
+          headers: obterHeadersAuth(),
+          body: formData,
+        });
+        if (!res.ok) throw new Error("Erro ao protocolar componente principal");
+        const resp = await res.json();
+
+        let tamanhoAcumulado = Number(resp.tamanho || principal.file.size);
+        for (const anx of anexos) {
+          setPendentes((prev) =>
+            prev.map((x) => (x.id === anx.id ? { ...x, status: "enviando", progresso: 65 } : x))
+          );
+          const resAnx = await adicionarComponenteDigital(
+            resp.id,
+            anx.file,
+            anx.nomeCustomizado,
+            "ANEXO",
+            `Capturado em lote composto junto ao protocolo ${resp.numeroProtocolo}`
+          );
+          tamanhoAcumulado = resAnx.tamanhoTotalDocumento;
+          setPendentes((prev) =>
+            prev.map((x) => (x.id === anx.id ? { ...x, status: "concluido", progresso: 100 } : x))
+          );
+        }
+
+        novos.push({
+          id: resp.id,
+          numeroProtocolo: resp.numeroProtocolo,
+          tipoAtividade: principal.tipoAtividade,
+          codigoClassificacao: principal.codigo,
+          descricaoCodigo: principal.descricao,
+          descricao: resp.descricao ?? principal.descricaoContextual,
+          nome: principal.nomeCustomizado,
+          ext: ext as Doc["ext"],
+          categoria,
+          ano,
+          nucleo: principal.nucleo,
+          sigla: principal.sigla,
+          upload: resp.upload,
+          hora: resp.hora,
+          url: resp.url,
+          tamanho: tamanhoAcumulado,
+          hashSha256: resp.hashSha256,
+          formatoMime: resp.formatoMime,
+          genero: resp.genero,
+          autor: resp.autor,
+          statusDocumento: resp.statusDocumento,
+          meio: resp.meio,
+          faseArquivistica: resp.faseArquivistica,
+          nivelAcesso: resp.nivelAcesso,
+          hipoteseLegal: resp.hipoteseLegal,
+          fixidadeVerificada: resp.fixidadeVerificada,
+          ultimaVerificacaoFixidade: resp.ultimaVerificacaoFixidade,
+          usuarioCaptura: usuarioLogado || "sistema",
+          dossieId: resp.dossieId ?? null,
+          codigoDossie: resp.codigoDossie || "",
+          prazoCorrenteAnos: resp.prazoCorrenteAnos,
+          prazoIntermediariaAnos: resp.prazoIntermediariaAnos,
+          anoDestinacaoFinal: resp.anoDestinacaoFinal,
+          destinacaoPrevista: resp.destinacaoPrevista,
+          totalComponentes: alvos.length,
+        });
+        window.dispatchEvent(new CustomEvent("fcja-acervo-atualizado"));
+      } catch {
+        toast.error("Falha ao protocolar o documento composto com múltiplos componentes.");
+      }
+    } else {
+      for (const p of alvos) {
       setPendentes((prev) =>
         prev.map((x) => (x.id === p.id ? { ...x, status: "enviando", progresso: 50 } : x))
       );
@@ -504,6 +612,7 @@ export function TelaUpload({
       } catch {
         toast.error(`Falha ao enviar: ${p.file.name}`);
       }
+    }
     }
 
     onDocsUploaded(novos);
@@ -656,6 +765,14 @@ export function TelaUpload({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <Button
+            variant="outline"
+            onClick={() => setModalFisicoHibrido(true)}
+            className="gap-2 border-amber-300 bg-amber-50/70 text-amber-900 hover:bg-amber-100"
+          >
+            <Archive className="h-4 w-4 text-amber-700" />
+            Registrar Documento Físico / Híbrido
+          </Button>
           {onAbrirEditor && (
             <Button
               variant="outline"
@@ -868,7 +985,17 @@ export function TelaUpload({
                 </div>
               </div>
 
-              <div className="flex items-center gap-4">
+              <div className="flex flex-wrap items-center gap-3">
+                {selecionados.length >= 2 && (
+                  <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-indigo-200 bg-indigo-50/80 px-3 py-1.5 text-xs font-semibold text-indigo-900 hover:bg-indigo-100/80 transition-colors">
+                    <Checkbox
+                      checked={agruparComoDocumentoComposto}
+                      onCheckedChange={(v) => setAgruparComoDocumentoComposto(v === true)}
+                      disabled={enviando}
+                    />
+                    Agrupar como 1 Documento Composto ({selecionados.length} componentes sob 1 NUP — e-ARQ 2.1.3)
+                  </label>
+                )}
                 <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-slate-700 bg-slate-100 px-3 py-1.5 rounded-lg hover:bg-slate-200/70 transition-colors">
                   <Checkbox
                     checked={pendentes.length > 0 && pendentes.every((p) => p.sel)}
@@ -1713,6 +1840,13 @@ export function TelaUpload({
           </Button>
         </DialogContent>
       </Dialog>
+
+      <ModalCapturaFisicoHibrido
+        aberto={modalFisicoHibrido}
+        onFechar={() => setModalFisicoHibrido(false)}
+        dossiesAbertos={dossiesAbertos}
+        onCapturado={(novoDoc) => onDocsUploaded([novoDoc])}
+      />
 
       <ModalConfirmacaoAcaoSigad
         dados={confirmacaoAtiva}
