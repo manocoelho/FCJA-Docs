@@ -7,20 +7,15 @@ import {
   CalendarClock,
   CheckCircle2,
   CloudUpload,
-  FileSpreadsheet,
-  FileText,
   FolderKanban,
   Hash,
   Layers,
   Lock,
   PencilLine,
   Plus,
-  ScanLine,
   Search,
-  ShieldCheck,
   SlidersHorizontal,
   Sparkles,
-  Trash2,
   X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -35,7 +30,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Progress } from "@/components/ui/progress";
 import {
   Dialog,
   DialogContent,
@@ -161,7 +155,6 @@ export function TelaUpload({
   onVerifyFixity,
   onAbrirEditor,
 }: TelaUploadProps) {
-  const [arrastando, setArrastando] = useState(false);
   const [pendentes, setPendentes] = useState<Pendente[]>([]);
   const [cadData, setCadData] = useState(() => new Date().toISOString().slice(0, 10));
   const [cadNucleo, setCadNucleo] = useState<string>(NUCLEOS[1]!);
@@ -234,7 +227,6 @@ export function TelaUpload({
   // Estados da Bandeja Unificada das Digitalizadoras (OmniScan 12, BookTEK 5, CZUR)
   const [idsBandejaSel, setIdsBandejaSel] = useState<string[]>([]);
   const [nomesBandeja, setNomesBandeja] = useState<Record<string, string>>({});
-  const [agruparBandejaComposto, setAgruparBandejaComposto] = useState(false);
   const [itensBandejaAtuais, setItensBandejaAtuais] = useState<ItemBandejaScanner[]>([]);
   const [capturandoBandeja, setCapturandoBandeja] = useState(false);
   const [sinalRecarregarBandeja, setSinalRecarregarBandeja] = useState(0);
@@ -247,10 +239,18 @@ export function TelaUpload({
   } = useConfirmacaoSigad();
 
   const selecionados = pendentes.filter((p) => p.sel);
-  const tamanhoTotalFila = useMemo(
-    () => pendentes.reduce((acc, item) => acc + item.file.size, 0),
-    [pendentes]
-  );
+  const totalFilaUnificada = pendentes.length + itensBandejaAtuais.length;
+  const totalMarcadosUnificados = selecionados.length + idsBandejaSel.length;
+  const processandoCaptura = enviando || capturandoBandeja;
+
+  const tamanhoTotalFila = useMemo(() => {
+    const bytesPc = pendentes.reduce((acc, item) => acc + item.file.size, 0);
+    const bytesScanners = itensBandejaAtuais.reduce(
+      (acc, item) => acc + (item.tamanhoBytes || 0),
+      0
+    );
+    return bytesPc + bytesScanners;
+  }, [pendentes, itensBandejaAtuais]);
 
   const anoCapturaSelecionado = useMemo(
     () => new Date(`${cadData}T12:00:00`).getFullYear(),
@@ -381,352 +381,306 @@ export function TelaUpload({
     toast.success(`Metadados sincronizados em ${alvos.length} arquivo(s) marcado(s)!`);
   }
 
-  function confirmarCapturarPendentes() {
-    const alvos = pendentes.filter((p) => p.sel);
-    if (alvos.length === 0) {
-      toast.error("Marque ao menos um arquivo para capturar.");
-      return;
-    }
-    const plural = alvos.length > 1;
-    solicitarConfirmacao({
-      titulo: plural
-        ? `Você deseja prosseguir com a captura dos ${alvos.length} documentos?`
-        : "Você deseja prosseguir com a captura do documento?",
-      descricao:
-        "Esta ação depositará oficialmente o(s) componente(s) digital(is) no repositório do SIGAD FCJA, gerando Número Único de Protocolo (NUP), hash criptográfico SHA-256 (PREMIS) e registro imutável na Trilha de Auditoria.",
-      categoriaNormativa: "Captura Arquivística · e-ARQ Brasil v2 & PREMIS",
-      variante: "sucesso",
-      rotuloConfirmar: plural
-        ? `Sim, Capturar ${alvos.length} Documentos`
-        : "Sim, Prosseguir com a Captura",
-      detalhesAlvo: [
-        `Documento(s): ${alvos.map((a) => a.nomeCustomizado).slice(0, 3).join(", ")}${
-          alvos.length > 3 ? ` (+${alvos.length - 3})` : ""
-        }`,
-        `Núcleo Produtor: ${alvos[0]?.nucleo || cadNucleo}`,
-        `Classificação PCD: ${alvos[0]?.codigo || cadCodigo || "Padrão"} (${
-          alvos[0]?.tipoAtividade || cadTipoAtividade
-        })`,
-        `Tipologia & Status: ${alvos[0]?.tipo || cadTipo} · ${
-          alvos[0]?.statusDocumento || cadStatusDoc
-        } · ${alvos[0]?.nivelAcesso || cadNivelAcesso}`,
-      ],
-      onConfirmar: cadastrarPendentes,
-    });
-  }
-
-  async function executarCapturaDaBandeja() {
-    if (idsBandejaSel.length === 0) return;
-    setCapturandoBandeja(true);
-    try {
-      const resp = await capturarLoteBandejaNoSigad({
-        itemIds: idsBandejaSel,
-        agruparComoComposto: agruparBandejaComposto && idsBandejaSel.length >= 2,
-        nucleo: cadNucleo,
-        sigla: cadSigla,
-        ano: anoCapturaSelecionado,
-        categoria: cadTipo,
-        tipoAtividade: cadTipoAtividade,
-        codigoClassificacao: cadCodigo,
-        descricaoCodigo: cadDescricao,
-        descricao: cadDescricaoContextual,
-        autor: cadAutor,
-        statusDocumento: cadStatusDoc,
-        nivelAcesso: cadNivelAcesso,
-        hipoteseLegal: cadNivelAcesso !== "OSTENSIVO" ? cadHipoteseLegal : "",
-        dossieId: cadDossieId !== null ? String(cadDossieId) : "",
-        nomesCustomizados: nomesBandeja,
-      });
-      onDocsUploaded(resp.documentos);
-      toast.success(
-        `${resp.totalCapturados} documento(s) capturado(s) diretamente da Bandeja das Digitalizadoras!`,
-        {
-          description:
-            "Protocolo NUP, Hash SHA-256 e Dimensões Físicas Reais (cm/mm) registrados no SIGAD.",
-        }
-      );
-      setIdsBandejaSel([]);
-      setAgruparBandejaComposto(false);
-      setSinalRecarregarBandeja((s) => s + 1);
-    } catch (e: unknown) {
-      toast.error(
-        e instanceof Error ? e.message : "Erro ao capturar arquivos da bandeja."
-      );
-    } finally {
-      setCapturandoBandeja(false);
-    }
-  }
-
-  function confirmarCapturarDaBandeja() {
-    if (idsBandejaSel.length === 0) {
-      toast.error("Marque ao menos uma digitalização na bandeja acima.");
-      return;
-    }
+  function confirmarCapturaUnificada() {
+    const alvosPc = pendentes.filter((p) => p.sel);
     const alvosBandeja = itensBandejaAtuais.filter((i) =>
       idsBandejaSel.includes(i.itemId)
     );
+    const totalSel = alvosPc.length + alvosBandeja.length;
+
+    if (totalSel === 0) {
+      toast.error("Marque ao menos um documento na fila acima para capturar.");
+      return;
+    }
+
+    const nomesResumo = [
+      ...alvosBandeja.map((a) => nomesBandeja[a.itemId] || a.nomeArquivo),
+      ...alvosPc.map((a) => a.nomeCustomizado),
+    ];
+    const compostoAtivo = agruparComoDocumentoComposto && totalSel >= 2;
+
     solicitarConfirmacao({
-      titulo:
-        agruparBandejaComposto && idsBandejaSel.length >= 2
-          ? `Capturar ${idsBandejaSel.length} páginas da bandeja como 1 Documento Composto?`
-          : `Capturar ${idsBandejaSel.length} digitalização(ões) da bandeja no SIGAD?`,
+      titulo: compostoAtivo
+        ? `Capturar ${totalSel} páginas/arquivos como 1 único Documento Composto?`
+        : totalSel > 1
+        ? `Você deseja prosseguir com a captura dos ${totalSel} documentos?`
+        : "Você deseja prosseguir com a captura do documento?",
       descricao:
-        "Os arquivos serão movidos no servidor diretamente da Bandeja das Digitalizadoras para o repositório oficial do SIGAD FCJA, registrando o equipamento de origem, dimensões físicas reais (cm/mm), protocolo NUP e hash SHA-256.",
-      categoriaNormativa: "Central Unificada de Digitalizadoras · Metrologia Óptica 1:1",
+        "Esta ação depositará oficialmente os itens selecionados (vindos das digitalizadoras e/ou do computador) no repositório do SIGAD FCJA, gerando Protocolo NUP, hash SHA-256, dimensões físicas reais (cm/mm) e registro imutável na Trilha de Auditoria.",
+      categoriaNormativa: "Central Unificada de Captura · e-ARQ Brasil v2 & Metrologia 1:1",
       variante: "sucesso",
-      rotuloConfirmar: `Sim, Indexar ${idsBandejaSel.length} Item(ns) no SIGAD`,
+      rotuloConfirmar: compostoAtivo
+        ? `Sim, Protocolar 1 Composto (${totalSel} itens)`
+        : totalSel > 1
+        ? `Sim, Capturar ${totalSel} Documentos`
+        : "Sim, Prosseguir com a Captura",
       detalhesAlvo: [
-        `Arquivos: ${alvosBandeja
-          .map((a) => nomesBandeja[a.itemId] || a.nomeArquivo)
-          .slice(0, 3)
-          .join(", ")}${alvosBandeja.length > 3 ? ` (+${alvosBandeja.length - 3})` : ""}`,
+        `Documento(s): ${nomesResumo.slice(0, 3).join(", ")}${
+          nomesResumo.length > 3 ? ` (+${nomesResumo.length - 3})` : ""
+        }`,
+        `Origem na fila: ${alvosBandeja.length} das digitalizadoras · ${alvosPc.length} do computador`,
         `Núcleo Produtor: ${cadNucleo}`,
         `Classificação PCD: ${cadCodigo || "Padrão"} (${cadTipoAtividade}) · Tipologia: ${cadTipo}`,
         `Status & Acesso: ${cadStatusDoc} · ${cadNivelAcesso}`,
       ],
-      onConfirmar: executarCapturaDaBandeja,
+      onConfirmar: executarCapturaUnificada,
     });
   }
 
   function confirmarLimparFila() {
-    if (pendentes.length === 0) return;
+    if (pendentes.length === 0 && idsBandejaSel.length === 0) return;
     solicitarConfirmacao({
-      titulo: "Você deseja remover todos os arquivos da fila de captura?",
+      titulo: "Você deseja limpar a seleção / arquivos locais da fila?",
       descricao:
-        "Os arquivos carregados na fila temporária que ainda não foram protocolados serão descartados.",
-      categoriaNormativa: "Fila de Captura · Confirmação",
+        "Os arquivos carregados do computador que ainda não foram protocolados serão removidos da fila temporária e os itens das digitalizadoras serão desmarcados.",
+      categoriaNormativa: "Fila Unificada · Confirmação",
       variante: "atencao",
-      rotuloConfirmar: "Sim, Limpar Fila",
-      detalhesAlvo: [`${pendentes.length} arquivo(s) pendente(s) na fila atual`],
+      rotuloConfirmar: "Sim, Limpar Seleção",
+      detalhesAlvo: [
+        `${pendentes.length} arquivo(s) do computador · ${idsBandejaSel.length} marcado(s) das digitalizadoras`,
+      ],
       onConfirmar: () => {
         setPendentes([]);
+        setIdsBandejaSel([]);
         setErros([]);
       },
     });
   }
 
-  async function cadastrarPendentes() {
-    const alvos = pendentes.filter((p) => p.sel);
-    if (alvos.length === 0) {
-      toast.error("Marque ao menos um arquivo para capturar.");
-      return;
-    }
+  async function executarCapturaUnificada() {
+    const alvosPc = pendentes.filter((p) => p.sel);
+    const idsScanner = [...idsBandejaSel];
+    const totalSel = alvosPc.length + idsScanner.length;
+    if (totalSel === 0) return;
+
+    const compostoAtivo = agruparComoDocumentoComposto && totalSel >= 2;
+    const todosCriados: Doc[] = [];
+    let docCompostoPrincipal: Doc | null = null;
 
     setEnviando(true);
-    const novos: Doc[] = [];
+    if (idsScanner.length > 0) setCapturandoBandeja(true);
 
-    if (agruparComoDocumentoComposto && alvos.length >= 2) {
-      const principal = alvos[0]!;
-      const anexos = alvos.slice(1);
-
-      setPendentes((prev) =>
-        prev.map((x) => (x.id === principal.id ? { ...x, status: "enviando", progresso: 50 } : x))
-      );
-
-      const ano = new Date(`${principal.data}T12:00:00`).getFullYear();
-      const sufixo = principal.file.name.split(".").pop()?.toLowerCase() ?? "";
-      const ext = EXT_POR_SUFIXO[sufixo] ?? "pdf";
-      const categoria = principal.tipo || "Relatório";
-
-      const formData = new FormData();
-      formData.append("file", principal.file);
-      formData.append("nome", principal.nomeCustomizado);
-      formData.append("ext", ext);
-      formData.append("tipo_atividade", principal.tipoAtividade);
-      formData.append("codigo_classificacao", principal.codigo);
-      formData.append("descricao_codigo", principal.descricao);
-      formData.append("descricao", principal.descricaoContextual || "");
-      formData.append("categoria", categoria);
-      formData.append("ano", String(ano));
-      formData.append("nucleo", principal.nucleo);
-      formData.append("sigla", principal.sigla);
-      formData.append("autor", principal.autor || "Fundação Casa de José Américo (FCJA)");
-      formData.append("status_documento", principal.statusDocumento || "ORIGINAL");
-      formData.append("nivel_acesso", principal.nivelAcesso || "OSTENSIVO");
-      formData.append("hipotese_legal", principal.hipoteseLegal || "");
-      if (principal.dossieId !== null && principal.dossieId !== undefined) {
-        formData.append("dossie_id", String(principal.dossieId));
-      }
-      formData.append("usuario_responsavel", usuarioLogado || "sistema");
-      formData.append("papel_usuario", usuarioPapel || "");
-
-      try {
-        const res = await fetch(`${API_BASE_URL}/api/upload`, {
-          method: "POST",
-          headers: obterHeadersAuth(),
-          body: formData,
+    try {
+      // 1. Processa primeiro os itens marcados das Digitalizadoras diretamente no servidor
+      if (idsScanner.length > 0) {
+        const respScanner = await capturarLoteBandejaNoSigad({
+          itemIds: idsScanner,
+          agruparComoComposto: compostoAtivo,
+          nucleo: cadNucleo,
+          sigla: cadSigla,
+          ano: anoCapturaSelecionado,
+          categoria: cadTipo,
+          tipoAtividade: cadTipoAtividade,
+          codigoClassificacao: cadCodigo,
+          descricaoCodigo: cadDescricao,
+          descricao: cadDescricaoContextual,
+          autor: cadAutor,
+          statusDocumento: cadStatusDoc,
+          nivelAcesso: cadNivelAcesso,
+          hipoteseLegal: cadNivelAcesso !== "OSTENSIVO" ? cadHipoteseLegal : "",
+          dossieId: cadDossieId !== null ? String(cadDossieId) : "",
+          nomesCustomizados: nomesBandeja,
         });
-        if (!res.ok) throw new Error("Erro ao protocolar componente principal");
-        const resp = await res.json();
-
-        let tamanhoAcumulado = Number(resp.tamanho || principal.file.size);
-        for (const anx of anexos) {
-          setPendentes((prev) =>
-            prev.map((x) => (x.id === anx.id ? { ...x, status: "enviando", progresso: 65 } : x))
-          );
-          const resAnx = await adicionarComponenteDigital(
-            resp.id,
-            anx.file,
-            anx.nomeCustomizado,
-            "ANEXO",
-            `Capturado em lote composto junto ao protocolo ${resp.numeroProtocolo}`
-          );
-          tamanhoAcumulado = resAnx.tamanhoTotalDocumento;
-          setPendentes((prev) =>
-            prev.map((x) => (x.id === anx.id ? { ...x, status: "concluido", progresso: 100 } : x))
-          );
+        todosCriados.push(...respScanner.documentos);
+        if (compostoAtivo && respScanner.documentos[0]) {
+          docCompostoPrincipal = respScanner.documentos[0];
         }
-
-        novos.push({
-          id: resp.id,
-          numeroProtocolo: resp.numeroProtocolo,
-          tipoAtividade: principal.tipoAtividade,
-          codigoClassificacao: principal.codigo,
-          descricaoCodigo: principal.descricao,
-          descricao: resp.descricao ?? principal.descricaoContextual,
-          nome: principal.nomeCustomizado,
-          ext: ext as Doc["ext"],
-          categoria,
-          ano,
-          nucleo: principal.nucleo,
-          sigla: principal.sigla,
-          upload: resp.upload,
-          hora: resp.hora,
-          url: resp.url,
-          tamanho: tamanhoAcumulado,
-          hashSha256: resp.hashSha256,
-          formatoMime: resp.formatoMime,
-          genero: resp.genero,
-          autor: resp.autor,
-          statusDocumento: resp.statusDocumento,
-          meio: resp.meio,
-          faseArquivistica: resp.faseArquivistica,
-          nivelAcesso: resp.nivelAcesso,
-          hipoteseLegal: resp.hipoteseLegal,
-          fixidadeVerificada: resp.fixidadeVerificada,
-          ultimaVerificacaoFixidade: resp.ultimaVerificacaoFixidade,
-          usuarioCaptura: usuarioLogado || "sistema",
-          dossieId: resp.dossieId ?? null,
-          codigoDossie: resp.codigoDossie || "",
-          prazoCorrenteAnos: resp.prazoCorrenteAnos,
-          prazoIntermediariaAnos: resp.prazoIntermediariaAnos,
-          anoDestinacaoFinal: resp.anoDestinacaoFinal,
-          destinacaoPrevista: resp.destinacaoPrevista,
-          totalComponentes: alvos.length,
-        });
-        window.dispatchEvent(new CustomEvent("fcja-acervo-atualizado"));
-      } catch {
-        toast.error("Falha ao protocolar o documento composto com múltiplos componentes.");
+        setIdsBandejaSel([]);
+        setSinalRecarregarBandeja((s) => s + 1);
       }
-    } else {
-      for (const p of alvos) {
-      setPendentes((prev) =>
-        prev.map((x) => (x.id === p.id ? { ...x, status: "enviando", progresso: 50 } : x))
+
+      // 2. Processa os arquivos marcados do Computador Local (se houver)
+      if (alvosPc.length > 0) {
+        if (compostoAtivo && docCompostoPrincipal) {
+          // Anexa os arquivos locais ao mesmo NUP Composto já iniciado pela digitalizadora
+          let tamanhoAcum = Number(docCompostoPrincipal.tamanho || 0);
+          for (const anx of alvosPc) {
+            setPendentes((prev) =>
+              prev.map((x) => (x.id === anx.id ? { ...x, status: "enviando", progresso: 65 } : x))
+            );
+            const resAnx = await adicionarComponenteDigital(
+              docCompostoPrincipal.id,
+              anx.file,
+              anx.nomeCustomizado,
+              "ANEXO",
+              `Anexado em captura unificada ao protocolo ${docCompostoPrincipal.numeroProtocolo}`
+            );
+            tamanhoAcum = resAnx.tamanhoTotalDocumento;
+            setPendentes((prev) =>
+              prev.map((x) => (x.id === anx.id ? { ...x, status: "concluido", progresso: 100 } : x))
+            );
+          }
+          docCompostoPrincipal.tamanho = tamanhoAcum;
+          window.dispatchEvent(new CustomEvent("fcja-acervo-atualizado"));
+        } else if (compostoAtivo && alvosPc.length >= 2) {
+          const principal = alvosPc[0]!;
+          const anexos = alvosPc.slice(1);
+          setPendentes((prev) =>
+            prev.map((x) =>
+              x.id === principal.id ? { ...x, status: "enviando", progresso: 50 } : x
+            )
+          );
+          const ano = new Date(`${principal.data}T12:00:00`).getFullYear();
+          const sufixo = principal.file.name.split(".").pop()?.toLowerCase() ?? "";
+          const ext = EXT_POR_SUFIXO[sufixo] ?? "pdf";
+          const categoria = principal.tipo || "Relatório";
+
+          const formData = new FormData();
+          formData.append("file", principal.file);
+          formData.append("nome", principal.nomeCustomizado);
+          formData.append("ext", ext);
+          formData.append("tipo_atividade", principal.tipoAtividade);
+          formData.append("codigo_classificacao", principal.codigo);
+          formData.append("descricao_codigo", principal.descricao);
+          formData.append("descricao", principal.descricaoContextual || "");
+          formData.append("categoria", categoria);
+          formData.append("ano", String(ano));
+          formData.append("nucleo", principal.nucleo);
+          formData.append("sigla", principal.sigla);
+          formData.append("autor", principal.autor || "Fundação Casa de José Américo (FCJA)");
+          formData.append("status_documento", principal.statusDocumento || "ORIGINAL");
+          formData.append("nivel_acesso", principal.nivelAcesso || "OSTENSIVO");
+          formData.append("hipotese_legal", principal.hipoteseLegal || "");
+          if (principal.dossieId !== null && principal.dossieId !== undefined) {
+            formData.append("dossie_id", String(principal.dossieId));
+          }
+          formData.append("usuario_responsavel", usuarioLogado || "sistema");
+          formData.append("papel_usuario", usuarioPapel || "");
+
+          const res = await fetch(`${API_BASE_URL}/api/upload`, {
+            method: "POST",
+            headers: obterHeadersAuth(),
+            body: formData,
+          });
+          if (!res.ok) throw new Error("Erro ao protocolar componente principal.");
+          const resp = await res.json();
+
+          let tamanhoAcumulado = Number(resp.tamanho || principal.file.size);
+          for (const anx of anexos) {
+            setPendentes((prev) =>
+              prev.map((x) => (x.id === anx.id ? { ...x, status: "enviando", progresso: 65 } : x))
+            );
+            const resAnx = await adicionarComponenteDigital(
+              resp.id,
+              anx.file,
+              anx.nomeCustomizado,
+              "ANEXO",
+              `Capturado em lote composto junto ao protocolo ${resp.numeroProtocolo}`
+            );
+            tamanhoAcumulado = resAnx.tamanhoTotalDocumento;
+            setPendentes((prev) =>
+              prev.map((x) => (x.id === anx.id ? { ...x, status: "concluido", progresso: 100 } : x))
+            );
+          }
+
+          todosCriados.push({
+            ...resp,
+            id: resp.id,
+            numeroProtocolo: resp.numeroProtocolo,
+            tipoAtividade: principal.tipoAtividade,
+            codigoClassificacao: principal.codigo,
+            descricaoCodigo: principal.descricao,
+            descricao: resp.descricao ?? principal.descricaoContextual,
+            nome: principal.nomeCustomizado,
+            ext: ext as Doc["ext"],
+            categoria,
+            ano,
+            nucleo: principal.nucleo,
+            sigla: principal.sigla,
+            tamanho: tamanhoAcumulado,
+            usuarioCaptura: usuarioLogado || "sistema",
+            totalComponentes: alvosPc.length,
+          });
+          window.dispatchEvent(new CustomEvent("fcja-acervo-atualizado"));
+        } else {
+          for (const p of alvosPc) {
+            setPendentes((prev) =>
+              prev.map((x) => (x.id === p.id ? { ...x, status: "enviando", progresso: 50 } : x))
+            );
+            const ano = new Date(`${p.data}T12:00:00`).getFullYear();
+            const sufixo = p.file.name.split(".").pop()?.toLowerCase() ?? "";
+            const ext = EXT_POR_SUFIXO[sufixo] ?? "pdf";
+            const categoria = p.tipo || "Relatório";
+
+            const formData = new FormData();
+            formData.append("file", p.file);
+            formData.append("nome", p.nomeCustomizado);
+            formData.append("ext", ext);
+            formData.append("tipo_atividade", p.tipoAtividade);
+            formData.append("codigo_classificacao", p.codigo);
+            formData.append("descricao_codigo", p.descricao);
+            formData.append("descricao", p.descricaoContextual || "");
+            formData.append("categoria", categoria);
+            formData.append("ano", String(ano));
+            formData.append("nucleo", p.nucleo);
+            formData.append("sigla", p.sigla);
+            formData.append("autor", p.autor || "Fundação Casa de José Américo (FCJA)");
+            formData.append("status_documento", p.statusDocumento || "ORIGINAL");
+            formData.append("nivel_acesso", p.nivelAcesso || "OSTENSIVO");
+            formData.append("hipotese_legal", p.hipoteseLegal || "");
+            if (p.dossieId !== null && p.dossieId !== undefined) {
+              formData.append("dossie_id", String(p.dossieId));
+            }
+            formData.append("usuario_responsavel", usuarioLogado || "sistema");
+            formData.append("papel_usuario", usuarioPapel || "");
+
+            const res = await fetch(`${API_BASE_URL}/api/upload`, {
+              method: "POST",
+              headers: obterHeadersAuth(),
+              body: formData,
+            });
+            if (!res.ok) throw new Error(`Falha ao enviar: ${p.file.name}`);
+            const resp = await res.json();
+
+            todosCriados.push({
+              ...resp,
+              id: resp.id,
+              numeroProtocolo: resp.numeroProtocolo,
+              tipoAtividade: p.tipoAtividade,
+              codigoClassificacao: p.codigo,
+              descricaoCodigo: p.descricao,
+              descricao: resp.descricao ?? p.descricaoContextual,
+              nome: p.nomeCustomizado,
+              ext: ext as Doc["ext"],
+              categoria,
+              ano,
+              nucleo: p.nucleo,
+              sigla: p.sigla,
+              usuarioCaptura: usuarioLogado || "sistema",
+            });
+            setPendentes((prev) =>
+              prev.map((x) => (x.id === p.id ? { ...x, status: "concluido", progresso: 100 } : x))
+            );
+          }
+        }
+        setPendentes((prev) => prev.filter((p) => !p.sel));
+      }
+
+      if (todosCriados.length > 0) {
+        onDocsUploaded(todosCriados);
+        const anos = todosCriados.map((n) => n.ano);
+        setFiltrosUpload((f) => ({
+          ...f,
+          tipos: [],
+          anoDe: Math.min(ANO_MIN, ...anos, f.anoDe),
+          anoAte: Math.max(ANO_MAX, ...anos, f.anoAte),
+          nucleo: "Todos",
+        }));
+        toast.success(`${todosCriados.length} documento(s) capturado(s) no SIGAD!`, {
+          description: `Protocolo NUP, Hash SHA-256 e Metrologia registrados (${
+            todosCriados[0]?.numeroProtocolo || ""
+          }).`,
+        });
+      }
+      setAgruparComoDocumentoComposto(false);
+      setErros([]);
+    } catch (e: unknown) {
+      toast.error(
+        e instanceof Error ? e.message : "Falha durante a captura unificada no SIGAD."
       );
-
-      const ano = new Date(`${p.data}T12:00:00`).getFullYear();
-      const sufixo = p.file.name.split(".").pop()?.toLowerCase() ?? "";
-      const ext = EXT_POR_SUFIXO[sufixo] ?? "pdf";
-      const categoria = p.tipo || "Relatório";
-
-      const formData = new FormData();
-      formData.append("file", p.file);
-      formData.append("nome", p.nomeCustomizado);
-      formData.append("ext", ext);
-      formData.append("tipo_atividade", p.tipoAtividade);
-      formData.append("codigo_classificacao", p.codigo);
-      formData.append("descricao_codigo", p.descricao);
-      formData.append("descricao", p.descricaoContextual || "");
-      formData.append("categoria", categoria);
-      formData.append("ano", String(ano));
-      formData.append("nucleo", p.nucleo);
-      formData.append("sigla", p.sigla);
-      formData.append("autor", p.autor || "Fundação Casa de José Américo (FCJA)");
-      formData.append("status_documento", p.statusDocumento || "ORIGINAL");
-      formData.append("nivel_acesso", p.nivelAcesso || "OSTENSIVO");
-      formData.append("hipotese_legal", p.hipoteseLegal || "");
-      if (p.dossieId !== null && p.dossieId !== undefined) {
-        formData.append("dossie_id", String(p.dossieId));
-      }
-      formData.append("usuario_responsavel", usuarioLogado || "sistema");
-      formData.append("papel_usuario", usuarioPapel || "");
-
-      try {
-        const res = await fetch(`${API_BASE_URL}/api/upload`, {
-          method: "POST",
-          headers: obterHeadersAuth(),
-          body: formData,
-        });
-        if (!res.ok) throw new Error("Erro na rede");
-        const resp = await res.json();
-
-        novos.push({
-          id: resp.id,
-          numeroProtocolo: resp.numeroProtocolo,
-          tipoAtividade: p.tipoAtividade,
-          codigoClassificacao: p.codigo,
-          descricaoCodigo: p.descricao,
-          descricao: resp.descricao ?? p.descricaoContextual,
-          nome: p.nomeCustomizado,
-          ext: ext as Doc["ext"],
-          categoria,
-          ano,
-          nucleo: p.nucleo,
-          sigla: p.sigla,
-          upload: resp.upload,
-          hora: resp.hora,
-          url: resp.url,
-          tamanho: resp.tamanho,
-          hashSha256: resp.hashSha256,
-          formatoMime: resp.formatoMime,
-          genero: resp.genero,
-          autor: resp.autor,
-          statusDocumento: resp.statusDocumento,
-          meio: resp.meio,
-          faseArquivistica: resp.faseArquivistica,
-          nivelAcesso: resp.nivelAcesso,
-          hipoteseLegal: resp.hipoteseLegal,
-          fixidadeVerificada: resp.fixidadeVerificada,
-          ultimaVerificacaoFixidade: resp.ultimaVerificacaoFixidade,
-          usuarioCaptura: usuarioLogado || "sistema",
-          dossieId: resp.dossieId ?? null,
-          codigoDossie: resp.codigoDossie || "",
-          prazoCorrenteAnos: resp.prazoCorrenteAnos,
-          prazoIntermediariaAnos: resp.prazoIntermediariaAnos,
-          anoDestinacaoFinal: resp.anoDestinacaoFinal,
-          destinacaoPrevista: resp.destinacaoPrevista,
-        });
-        setPendentes((prev) =>
-          prev.map((x) => (x.id === p.id ? { ...x, status: "concluido", progresso: 100 } : x))
-        );
-      } catch {
-        toast.error(`Falha ao enviar: ${p.file.name}`);
-      }
-    }
-    }
-
-    onDocsUploaded(novos);
-
-    const anos = novos.map((n) => n.ano);
-    if (anos.length > 0) {
-      setFiltrosUpload((f) => ({
-        ...f,
-        tipos: [],
-        anoDe: Math.min(ANO_MIN, ...anos, f.anoDe),
-        anoAte: Math.max(ANO_MAX, ...anos, f.anoAte),
-        nucleo: "Todos",
-      }));
-    }
-
-    const restantes = pendentes.filter((p) => !p.sel);
-    setPendentes(restantes);
-    setErros([]);
-    setEnviando(false);
-
-    if (novos.length > 0) {
-      toast.success(`${novos.length} documento(s) capturado(s) no SIGAD!`, {
-        description: `Protocolo e Fixidade SHA-256 gerados (${novos[0]?.numeroProtocolo || ""}).`,
-      });
+    } finally {
+      setEnviando(false);
+      setCapturandoBandeja(false);
     }
   }
 
@@ -798,36 +752,6 @@ export function TelaUpload({
       : []),
   ];
 
-  function renderBadgeFormatoArquivo(nomeArquivo: string) {
-    const ext = nomeArquivo.split(".").pop()?.toLowerCase() || "pdf";
-    if (ext === "xlsx" || ext === "xls" || ext === "csv") {
-      return (
-        <span className="inline-flex items-center gap-1 rounded-md bg-emerald-100 px-2 py-0.5 font-mono text-[10px] font-bold uppercase text-emerald-800">
-          <FileSpreadsheet className="h-3 w-3" /> {ext}
-        </span>
-      );
-    }
-    if (ext === "docx" || ext === "doc") {
-      return (
-        <span className="inline-flex items-center gap-1 rounded-md bg-blue-100 px-2 py-0.5 font-mono text-[10px] font-bold uppercase text-blue-800">
-          <FileText className="h-3 w-3" /> {ext}
-        </span>
-      );
-    }
-    if (ext === "tif" || ext === "tiff") {
-      return (
-        <span className="inline-flex items-center gap-1 rounded-md bg-purple-100 px-2 py-0.5 font-mono text-[10px] font-bold uppercase text-purple-800">
-          <Archive className="h-3 w-3" /> {ext}
-        </span>
-      );
-    }
-    return (
-      <span className="inline-flex items-center gap-1 rounded-md bg-red-100 px-2 py-0.5 font-mono text-[10px] font-bold uppercase text-red-800">
-        <FileText className="h-3 w-3" /> {ext}
-      </span>
-    );
-  }
-
   return (
     <div className="mx-auto max-w-7xl animate-in fade-in slide-in-from-bottom-4 duration-500 space-y-6">
       {/* Input oculto global de arquivos */}
@@ -894,10 +818,11 @@ export function TelaUpload({
             <CloudUpload className="h-4 w-4 text-blue-600" />
           </div>
           <p className="mt-1.5 text-2xl font-bold text-slate-900">
-            {pendentes.length} <span className="text-sm font-normal text-slate-500">arq.</span>
+            {totalFilaUnificada}{" "}
+            <span className="text-sm font-normal text-slate-500">arq.</span>
           </p>
           <p className="mt-0.5 text-xs text-slate-500">
-            {selecionados.length} marcado(s) · {formatarTamanho(tamanhoTotalFila)}
+            {totalMarcadosUnificados} marcado(s) · {formatarTamanho(tamanhoTotalFila)}
           </p>
         </div>
 
@@ -949,116 +874,62 @@ export function TelaUpload({
         </div>
       </div>
 
-      {/* CENTRAL UNIFICADA DAS DIGITALIZADORAS (OMNISCAN 12 · BOOKTEK 5 · CZUR) */}
+      {/* PASSO 1: CENTRAL UNIFICADA DE ENTRADA & FILA (COMPUTADOR + DIGITALIZADORAS EM UM SÓ LUGAR) */}
       <BandejaDigitalizadoras
+        itensLocais={pendentes.map((p) => {
+          const anoItem = new Date(`${p.data}T12:00:00`).getFullYear();
+          const dossieVinculado =
+            p.dossieId !== null
+              ? dossiesAbertos.find((d) => String(d.id) === String(p.dossieId))
+              : undefined;
+          return {
+            id: p.id,
+            file: p.file,
+            sel: p.sel,
+            nomeCustomizado: p.nomeCustomizado,
+            tipoAtividade: p.tipoAtividade,
+            codigo: p.codigo,
+            tipo: p.tipo,
+            ano: anoItem,
+            nucleo: p.nucleo,
+            statusDocumento: p.statusDocumento,
+            nivelAcesso: p.nivelAcesso,
+            codigoDossie: dossieVinculado?.codigoDossie,
+            progresso: p.progresso,
+            status: p.status,
+          };
+        })}
+        onAbrirSeletorArquivosPc={() => inputRef.current?.click()}
+        onReceberArquivosDrop={receberArquivos}
+        onAlternarItemLocal={(id) =>
+          setPendentes((prev) =>
+            prev.map((x) => (x.id === id ? { ...x, sel: !x.sel } : x))
+          )
+        }
+        onRenomearItemLocal={(id, novoNome) =>
+          setPendentes((prev) =>
+            prev.map((x) => (x.id === id ? { ...x, nomeCustomizado: novoNome } : x))
+          )
+        }
+        onRemoverItemLocal={(id) =>
+          setPendentes((prev) => prev.filter((x) => x.id !== id))
+        }
+        onSelecionarTodosUnificado={(marcar) => {
+          setPendentes((prev) => prev.map((x) => ({ ...x, sel: marcar })));
+          setIdsBandejaSel(marcar ? itensBandejaAtuais.map((i) => i.itemId) : []);
+        }}
         idsSelecionados={idsBandejaSel}
         onIdsSelecionadosChange={setIdsBandejaSel}
         nomesCustomizados={nomesBandeja}
         onNomeCustomizadoChange={(itemId, novoNome) =>
           setNomesBandeja((prev) => ({ ...prev, [itemId]: novoNome }))
         }
-        agruparComposto={agruparBandejaComposto}
-        onAgruparCompostoChange={setAgruparBandejaComposto}
+        agruparComposto={agruparComoDocumentoComposto}
+        onAgruparCompostoChange={setAgruparComoDocumentoComposto}
         onItensCarregados={setItensBandejaAtuais}
-        onSolicitarCapturaBandeja={confirmarCapturarDaBandeja}
-        capturando={capturandoBandeja}
+        processandoCaptura={processandoCaptura}
         recarregarSignal={sinalRecarregarBandeja}
       />
-
-      {/* Área de Depósito (Compacta quando já há arquivos na fila, Expandida quando vazia) */}
-      <div
-        onDragOver={(e) => {
-          e.preventDefault();
-          setArrastando(true);
-        }}
-        onDragLeave={() => setArrastando(false)}
-        onDrop={(e) => {
-          e.preventDefault();
-          setArrastando(false);
-          receberArquivos(e.dataTransfer.files);
-        }}
-        className={`transition-all ${
-          pendentes.length === 0
-            ? `flex flex-col items-center justify-center gap-3 rounded-3xl border-2 border-dashed p-10 text-center ${
-                arrastando
-                  ? "border-primary bg-primary/5 scale-[1.01]"
-                  : "border-slate-300 bg-white hover:border-blue-400"
-              }`
-            : `flex flex-wrap items-center justify-between gap-4 rounded-2xl border-2 border-dashed px-6 py-4 ${
-                arrastando
-                  ? "border-primary bg-primary/5"
-                  : "border-blue-200 bg-blue-50/40"
-              }`
-        }`}
-      >
-        {pendentes.length === 0 ? (
-          <>
-            <span className="grid h-16 w-16 place-items-center rounded-2xl bg-blue-600/10 text-blue-600 shadow-inner">
-              <CloudUpload className="h-8 w-8" />
-            </span>
-            <div className="space-y-1">
-              <p className="text-lg font-semibold text-slate-900">
-                Arraste e solte os documentos digitais aqui para iniciar a captura
-              </p>
-              <p className="text-sm text-muted-foreground">
-                Você pode depositar um único documento ou um lote inteiro de arquivos de uma só vez.
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
-              {[
-                { ext: "PDF / PDF-A", desc: "Textos e Dossiês" },
-                { ext: "XLSX / CSV", desc: "Planilhas Multi-Abas" },
-                { ext: "DOCX / DOC", desc: "Documentos Word" },
-                { ext: "TIFF / JPG / PNG", desc: "Matrizes de Digitalização" },
-              ].map((f) => (
-                <span
-                  key={f.ext}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs font-medium text-slate-700"
-                >
-                  <strong className="text-blue-700">{f.ext}</strong> · {f.desc}
-                </span>
-              ))}
-              <span className="inline-flex items-center rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700 border border-emerald-200">
-                Até 250 MB por matriz
-              </span>
-            </div>
-            <Button
-              size="lg"
-              variant="brand"
-              onClick={() => inputRef.current?.click()}
-              className="mt-2 gap-2"
-            >
-              <CloudUpload className="h-4 w-4" />
-              Escolher Arquivos no Computador
-            </Button>
-          </>
-        ) : (
-          <>
-            <div className="flex items-center gap-3">
-              <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-blue-600 text-white">
-                <CloudUpload className="h-5 w-5" />
-              </span>
-              <div>
-                <p className="text-sm font-semibold text-slate-900">
-                  Zona de Depósito Ativa — Arraste mais arquivos para adicionar ao lote
-                </p>
-                <p className="text-xs text-slate-600">
-                  Formatos homologados pelo FPR (Archivematica): PDF, DOCX, XLSX, CSV, TIFF, JPG e PNG (máx. 250 MB).
-                </p>
-              </div>
-            </div>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => inputRef.current?.click()}
-              className="gap-1.5 bg-white"
-            >
-              <Plus className="h-4 w-4 text-blue-600" />
-              Adicionar Mais Arquivos
-            </Button>
-          </>
-        )}
-      </div>
 
       {/* Alertas de Erro de Validação de Arquivo */}
       {erros.length > 0 && (
@@ -1071,188 +942,13 @@ export function TelaUpload({
         </div>
       )}
 
-      {/* ESTAÇÃO DE TRABALHO QUANDO HÁ ARQUIVOS NA FILA OU ITENS MARCADOS NA BANDEJA DAS DIGITALIZADORAS */}
-      {(pendentes.length > 0 || idsBandejaSel.length > 0) && (
+      {/* PASSO 2: METADADOS UNIFICADOS DE CAPTURA (ABRE ASSIM QUE HOUVER ARQUIVO DO PC OU DE DIGITALIZADORA) */}
+      {totalFilaUnificada > 0 && (
         <div className="space-y-6">
-          {/* PASSO 1: FILA DE COMPONENTES DIGITAIS (UPLOAD MANUAL DO PC) */}
-          {pendentes.length > 0 && (
-          <div className="rounded-2xl border bg-white p-5 shadow-sm space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b pb-3">
-              <div className="flex items-center gap-3">
-                <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-slate-900 text-xs font-bold text-white">
-                  1
-                </span>
-                <div>
-                  <h3 className="text-base font-semibold text-slate-900">
-                    Fila de Componentes Digitais Prontos para Captura
-                  </h3>
-                  <p className="text-xs text-muted-foreground">
-                    Você pode editar o título de cada documento diretamente na linha ou marcar os itens que receberão os metadados abaixo.
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-3">
-                {selecionados.length >= 2 && (
-                  <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-indigo-200 bg-indigo-50/80 px-3 py-1.5 text-xs font-semibold text-indigo-900 hover:bg-indigo-100/80 transition-colors">
-                    <Checkbox
-                      checked={agruparComoDocumentoComposto}
-                      onCheckedChange={(v) => setAgruparComoDocumentoComposto(v === true)}
-                      disabled={enviando}
-                    />
-                    Agrupar como 1 Documento Composto ({selecionados.length} componentes sob 1 NUP — e-ARQ 2.1.3)
-                  </label>
-                )}
-                <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-slate-700 bg-slate-100 px-3 py-1.5 rounded-lg hover:bg-slate-200/70 transition-colors">
-                  <Checkbox
-                    checked={pendentes.length > 0 && pendentes.every((p) => p.sel)}
-                    onCheckedChange={(v) =>
-                      setPendentes((prev) => prev.map((p) => ({ ...p, sel: v === true })))
-                    }
-                    disabled={enviando}
-                  />
-                  Selecionar todos ({selecionados.length}/{pendentes.length} marcados)
-                </label>
-              </div>
-            </div>
-
-            <ul className="max-h-80 space-y-2.5 overflow-y-auto pr-1">
-              {pendentes.map((p) => {
-                const anoItem = new Date(`${p.data}T12:00:00`).getFullYear();
-                const dossieVinculado =
-                  p.dossieId !== null
-                    ? dossiesAbertos.find((d) => String(d.id) === String(p.dossieId))
-                    : undefined;
-                return (
-                  <li
-                    key={p.id}
-                    className={`rounded-xl border p-3.5 transition-all ${
-                      p.sel
-                        ? "border-blue-300 bg-blue-50/40 shadow-xs"
-                        : p.editado
-                        ? "border-emerald-200 bg-emerald-50/30"
-                        : "border-slate-200 bg-slate-50/50"
-                    }`}
-                  >
-                    <div className="flex flex-wrap items-center gap-3">
-                      <Checkbox
-                        checked={p.sel}
-                        onCheckedChange={() =>
-                          setPendentes((prev) =>
-                            prev.map((x) => (x.id === p.id ? { ...x, sel: !x.sel } : x))
-                          )
-                        }
-                        disabled={enviando}
-                      />
-
-                      {renderBadgeFormatoArquivo(p.file.name)}
-
-                      <div className="relative flex-1 min-w-[220px] flex items-center">
-                        <PencilLine className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-slate-400" />
-                        <Input
-                          value={p.nomeCustomizado}
-                          onChange={(e) =>
-                            setPendentes((prev) =>
-                              prev.map((x) =>
-                                x.id === p.id ? { ...x, nomeCustomizado: e.target.value } : x
-                              )
-                            )
-                          }
-                          disabled={enviando}
-                          className="h-8 pl-8 pr-2 bg-white/90 border-slate-200 hover:border-blue-300 focus-visible:bg-white font-medium text-sm"
-                          title="Clique para editar o título/nome do documento"
-                        />
-                      </div>
-
-                      <span className="rounded-md bg-white border px-2 py-1 font-mono text-xs font-medium text-slate-600 whitespace-nowrap">
-                        {formatarTamanho(p.file.size)}
-                      </span>
-
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setPendentes((prev) => prev.filter((x) => x.id !== p.id))
-                        }
-                        disabled={enviando}
-                        className="rounded-lg p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-600 transition-colors"
-                        title="Remover arquivo da fila"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
-                    </div>
-
-                    {/* Resumo de Metadados Atribuídos ao Item */}
-                    <div className="mt-2.5 flex flex-wrap items-center gap-1.5 pl-7 text-[11px]">
-                      <span
-                        className={`rounded-md px-2 py-0.5 font-semibold ${
-                          p.tipoAtividade === "Atividade-Fim"
-                            ? "bg-purple-100 text-purple-800"
-                            : "bg-slate-200/80 text-slate-700"
-                        }`}
-                      >
-                        {p.tipoAtividade}
-                      </span>
-
-                      <span className="rounded-md bg-blue-100/80 px-2 py-0.5 font-mono font-semibold text-blue-800">
-                        Classe: {p.codigo || "Não definida"}
-                      </span>
-
-                      <span className="rounded-md bg-white border border-slate-200 px-2 py-0.5 text-slate-700">
-                        Tipologia: <strong>{p.tipo}</strong>
-                      </span>
-
-                      <span className="rounded-md bg-white border border-slate-200 px-2 py-0.5 text-slate-700">
-                        Ano: <strong>{anoItem}</strong>
-                      </span>
-
-                      <span
-                        className="rounded-md bg-white border border-slate-200 px-2 py-0.5 text-slate-700 truncate max-w-[260px]"
-                        title={p.nucleo}
-                      >
-                        {p.nucleo}
-                      </span>
-
-                      <span className="rounded-md bg-slate-800 px-2 py-0.5 font-mono text-[10px] font-bold text-white">
-                        {p.statusDocumento}
-                      </span>
-
-                      <span
-                        className={`rounded-md px-2 py-0.5 font-mono text-[10px] font-bold ${
-                          p.nivelAcesso === "OSTENSIVO"
-                            ? "bg-emerald-100 text-emerald-800"
-                            : "bg-amber-100 text-amber-800"
-                        }`}
-                      >
-                        {p.nivelAcesso}
-                      </span>
-
-                      {dossieVinculado && (
-                        <span className="rounded-md bg-purple-50 border border-purple-200 px-2 py-0.5 font-mono text-[10px] font-semibold text-purple-700">
-                          Dossiê: {dossieVinculado.codigoDossie}
-                        </span>
-                      )}
-                    </div>
-
-                    {p.status !== "aguardando" && (
-                      <div className="mt-3 flex items-center gap-3 pl-7">
-                        <Progress value={p.progresso} className="h-2 flex-1" />
-                        <span className="text-xs font-semibold text-blue-700">
-                          {p.status === "concluido" ? "Capturado com sucesso!" : `${p.progresso}%`}
-                        </span>
-                      </div>
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
-          </div>
-          )}
-
-          {/* PASSO 2 & 3: METADADOS DE CAPTURA EM LOTE E CLASSIFICAÇÃO PCD */}
           <div className="rounded-2xl border bg-white p-6 shadow-sm space-y-6">
             <div className="flex flex-wrap items-start justify-between gap-4 border-b pb-4">
               <div className="flex items-start gap-3">
-                <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-blue-600 text-xs font-bold text-white mt-0.5">
+                <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-blue-600 text-xs font-bold text-white mt-0.5">
                   2
                 </span>
                 <div>
@@ -1260,22 +956,16 @@ export function TelaUpload({
                     Metadados Unificados de Captura (Proveniência, Acesso e Classificação PCD)
                   </h3>
                   <p className="text-xs text-muted-foreground">
-                    Preenchimento único no SIGAD para{" "}
-                    <strong>
-                      {idsBandejaSel.length > 0
-                        ? `${idsBandejaSel.length} item(ns) da Bandeja das Digitalizadoras`
-                        : `${selecionados.length} documento(s) marcado(s)`}
-                    </strong>{" "}
-                    — exportado automaticamente em <code>metadata.csv</code> (com{" "}
-                    <code>dcterms.extent</code>) e <code>rights.csv</code> para o Archivematica.
+                    Preenchimento único aplicado aos{" "}
+                    <strong>{totalMarcadosUnificados} item(ns) marcado(s) acima</strong> — exportado
+                    automaticamente em <code>metadata.csv</code> (com <code>dcterms.extent</code>) e{" "}
+                    <code>rights.csv</code> para o Archivematica.
                   </p>
                 </div>
               </div>
 
               <span className="rounded-full bg-blue-50 border border-blue-200 px-3 py-1 text-xs font-semibold text-blue-800">
-                {idsBandejaSel.length > 0
-                  ? `${idsBandejaSel.length} selecionado(s) na Bandeja`
-                  : `Editando ${selecionados.length} de ${pendentes.length} arquivo(s)`}
+                {totalMarcadosUnificados} de {totalFilaUnificada} marcado(s) para captura
               </span>
             </div>
 
@@ -1743,62 +1433,51 @@ export function TelaUpload({
               )}
             </div>
 
-            {/* BARRA DE AÇÃO FINAL DE CAPTURA */}
+            {/* BARRA DE AÇÃO FINAL DE CAPTURA UNIFICADA */}
             <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl bg-slate-50 border border-slate-200 p-4">
               <div className="flex flex-wrap items-center gap-3">
-                <Button
-                  variant="outline"
-                  onClick={aplicarEmLote}
-                  disabled={enviando || selecionados.length === 0}
-                  className="bg-white gap-2"
-                >
-                  <CheckCircle2 className="h-4 w-4 text-emerald-600" />
-                  Aplicar aos {selecionados.length} marcados
-                </Button>
-                <span className="text-xs text-slate-500 hidden sm:inline">
-                  Sincroniza os campos acima com os arquivos marcados mantendo-os prontos para captura.
+                {selecionados.length > 0 && (
+                  <Button
+                    variant="outline"
+                    onClick={aplicarEmLote}
+                    disabled={processandoCaptura}
+                    className="bg-white gap-2"
+                  >
+                    <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+                    Sincronizar nos {selecionados.length} do PC
+                  </Button>
+                )}
+                <span className="text-xs text-slate-600">
+                  Os metadados preenchidos acima serão gravados em todos os{" "}
+                  <strong>{totalMarcadosUnificados} item(ns) marcado(s)</strong> (digitalizadoras e/ou computador).
                 </span>
               </div>
 
               <div className="flex flex-wrap items-center gap-2.5">
-                {pendentes.length > 0 && (
+                {(pendentes.length > 0 || idsBandejaSel.length > 0) && (
                   <Button
                     variant="ghost"
                     onClick={confirmarLimparFila}
-                    disabled={enviando}
+                    disabled={processandoCaptura}
                     className="text-slate-600 hover:text-red-600"
                   >
-                    Limpar Fila
+                    Limpar Seleção
                   </Button>
                 )}
-                {idsBandejaSel.length > 0 && (
-                  <Button
-                    size="lg"
-                    variant="brand"
-                    onClick={confirmarCapturarDaBandeja}
-                    disabled={capturandoBandeja}
-                    className="gap-2 shadow-sm bg-indigo-600 hover:bg-indigo-700"
-                  >
-                    <ScanLine className="h-4 w-4" />
-                    {capturandoBandeja
-                      ? "Indexando da Bandeja…"
-                      : `Capturar ${idsBandejaSel.length} da Bandeja das Digitalizadoras`}
-                  </Button>
-                )}
-                {pendentes.length > 0 && (
-                  <Button
-                    size="lg"
-                    variant="brand"
-                    onClick={confirmarCapturarPendentes}
-                    disabled={enviando || selecionados.length === 0}
-                    className="gap-2 shadow-sm"
-                  >
-                    <CloudUpload className="h-4 w-4" />
-                    {enviando
-                      ? "Calculando SHA-256 e Capturando…"
-                      : `Capturar ${selecionados.length} no SIGAD`}
-                  </Button>
-                )}
+                <Button
+                  size="lg"
+                  variant="brand"
+                  onClick={confirmarCapturaUnificada}
+                  disabled={processandoCaptura || totalMarcadosUnificados === 0}
+                  className="gap-2 shadow-sm"
+                >
+                  <CloudUpload className="h-4 w-4" />
+                  {processandoCaptura
+                    ? "Calculando SHA-256 e Indexando…"
+                    : agruparComoDocumentoComposto && totalMarcadosUnificados >= 2
+                    ? `Capturar 1 Composto (${totalMarcadosUnificados} páginas) no SIGAD`
+                    : `Capturar ${totalMarcadosUnificados} no SIGAD`}
+                </Button>
               </div>
             </div>
           </div>
