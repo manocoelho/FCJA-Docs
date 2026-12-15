@@ -9,6 +9,7 @@ import { TelaGestaoArquivistica } from "@/components/ged/TelaGestaoArquivistica"
 import { TelaArchivematicaSigad } from "@/components/ged/TelaArchivematicaSigad";
 import { TelaEditorDocumentos } from "@/components/ged/TelaEditorDocumentos";
 import { VisualizadorPlanilhaAvancado } from "@/components/ged/VisualizadorPlanilhaAvancado";
+import { VisualizadorMatrizImagem } from "@/components/ged/VisualizadorMatrizImagem";
 import type { DadosPlanilhaAvancada } from "@/lib/planilha-viewer";
 import { lerXlsxNoNavegadorPorUrl } from "@/lib/xlsx-browser-parser";
 import { useState } from "react";
@@ -466,7 +467,7 @@ function Index() {
             </DialogTitle>
           </DialogHeader>
 
-          <div className="flex-1 overflow-hidden rounded-md border bg-slate-50">
+          <div className="flex-1 min-h-0 overflow-hidden rounded-md border bg-slate-50">
             {viewDoc && (viewDoc.meio || "").toUpperCase() === "NAO_DIGITAL" && !viewDoc.url ? (
               <div className="flex h-full flex-col items-center justify-center p-8">
                 <div className="max-w-xl w-full rounded-2xl border border-amber-200 bg-white p-6 shadow-sm space-y-4">
@@ -508,6 +509,13 @@ function Index() {
                 src={resolveUrl(viewDoc?.url || "")}
                 className="h-full w-full border-0"
                 title="Visualizador PDF"
+              />
+            ) : viewDoc &&
+              (viewDoc.ext === "tiff" ||
+                /\.(tif|tiff|jpg|jpeg|png|bmp|webp)$/i.test(viewDoc.nome)) ? (
+              <VisualizadorMatrizImagem
+                doc={viewDoc}
+                onBaixarOriginal={() => baixarDoc(viewDoc)}
               />
             ) : carregandoView ? (
               <div className="flex h-full items-center justify-center text-slate-500">

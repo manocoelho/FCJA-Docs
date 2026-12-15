@@ -677,7 +677,11 @@ def construir_pacote_dip_carimbado_zip(
         raise ValueError("Pacote SIP/AIP não encontrado.")
 
     cfg = obter_config_archivematica(db)
-    codigo_dip = sip.codigo_sip.replace("-SIP-", "-DIP-")
+    codigo_dip = (
+        sip.codigo_sip.replace("-SIP-", "-DIP-")
+        if "-SIP-" in sip.codigo_sip
+        else f"{sip.codigo_sip}_DIP"
+    )
     pasta_trabalho = os.path.join(database.PASTA_DIPS_PROCESSADOS, codigo_dip)
     if os.path.exists(pasta_trabalho):
         shutil.rmtree(pasta_trabalho, ignore_errors=True)
@@ -717,8 +721,18 @@ def construir_pacote_dip_carimbado_zip(
 
     for idx, (nome_obj, caminho_obj) in enumerate(sorted(mapa_arquivos_sip.items()), start=1):
         ext = os.path.splitext(nome_obj)[1].lower().lstrip(".")
-        # Tenta associar ao DocumentoModel correspondente pelo prefixo de ID
-        doc_match = next((d for d in docs_pacote if nome_obj.startswith(f"{d.id}_")), None)
+        # Tenta associar ao DocumentoModel correspondente pelo prefixo de ID ou tronco sanitizado
+        tronco_obj = os.path.splitext(nome_obj)[0].upper()
+        doc_match = next(
+            (
+                d
+                for d in docs_pacote
+                if nome_obj.upper().startswith(f"{str(d.id).upper().replace('-', '_')}_")
+                or nome_obj.startswith(f"{d.id}_")
+                or os.path.splitext(d.nome or "")[0].upper().replace(" ", "_") in tronco_obj
+            ),
+            None,
+        )
         nup = (doc_match.numero_protocolo if doc_match else "") or sip.codigo_sip
         metro = calcular_dimensoes_fisicas_arquivo(caminho_obj, ext=ext)
 

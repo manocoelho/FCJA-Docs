@@ -68,6 +68,7 @@ from models.dossie import UnidadeArquivamentoModel  # noqa: E402
 from models.pacote_sip import ConfigArchivematicaModel, PacoteSipModel  # noqa: E402
 from models.usuario import UsuarioModel  # noqa: E402
 from models.tramitacao import TramitacaoModel  # noqa: E402
+from models.quadro_arranjo import NoQuadroArranjoModel  # noqa: E402
 
 
 def iniciar_banco():
@@ -80,6 +81,7 @@ def iniciar_banco():
     from services.temporalidade_service import popular_classes_pcd_iniciais
     from services.dossie_service import popular_dossies_iniciais
     from services.archivematica_service import obter_config_archivematica
+    from services.quadro_arranjo_service import popular_quadro_arranjo_inicial
 
     Base.metadata.create_all(bind=engine)
     migrar_esquema_banco(engine)
@@ -99,6 +101,7 @@ def iniciar_banco():
             migrar_senhas_e_papeis_usuarios(db)
 
         popular_classes_pcd_iniciais(db)
+        popular_quadro_arranjo_inicial(db)
         sincronizar_legado_earq(db, PASTA_ARQUIVOS)
         popular_dossies_iniciais(db)
         obter_config_archivematica(db)

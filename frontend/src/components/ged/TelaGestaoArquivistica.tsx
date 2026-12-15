@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   FolderKanban,
   FolderPlus,
+  FolderTree,
   Inbox,
   Link2,
   Lock,
@@ -59,6 +60,7 @@ import {
 } from "@/components/ged/ModalConfirmacaoAcaoSigad";
 import { ModalOperacoesProcesso } from "@/components/ged/ModalOperacoesProcesso";
 import { PainelTramitacoes } from "@/components/ged/PainelTramitacoes";
+import { GerenciadorQuadroArranjo } from "@/components/ged/GerenciadorQuadroArranjo";
 
 interface TelaGestaoArquivisticaProps {
   acervo: Doc[];
@@ -95,11 +97,15 @@ export function TelaGestaoArquivistica({
     executarDesmembramento,
   } = useGestaoArquivistica(onDocumentosAlterados);
 
-  const [abaInterna, setAbaInterna] = useState<"dossies" | "pcd" | "avaliacao" | "tramitacoes">("dossies");
+  const [abaInterna, setAbaInterna] = useState<
+    "arranjo" | "dossies" | "pcd" | "avaliacao" | "tramitacoes"
+  >("arranjo");
   const temPermissaoArquivista = podeEliminarDocumentoOficial(usuarioPapel);
   const podeAcessarPcdTtd = podeGerenciarPcdTtd(usuarioPapel);
   const abaInternaEfetiva =
-    podeAcessarPcdTtd || abaInterna === "tramitacoes" ? abaInterna : "dossies";
+    podeAcessarPcdTtd || abaInterna === "tramitacoes" || abaInterna === "arranjo"
+      ? abaInterna
+      : "dossies";
   const {
     confirmacaoAtiva,
     processandoConfirmacao,
@@ -434,7 +440,7 @@ export function TelaGestaoArquivistica({
                 {avaliacao ? avaliacao.porDestinacao.GUARDA_PERMANENTE || 0 : "..."}
               </p>
               <p className="mt-1 text-xs text-muted-foreground">
-                Destinados ao Archivematica / AtoM
+                Destinados ao RDC-Arq (Archivematica)
               </p>
             </div>
             <Archive className="h-8 w-8 text-emerald-500/25" />
@@ -459,8 +465,17 @@ export function TelaGestaoArquivistica({
         </div>
       </section>
 
-      {/* Navegação entre Sub-Abas da Fase 3 */}
+      {/* Navegação entre Sub-Abas */}
       <div className="flex flex-wrap items-center gap-2 border-b border-border pb-3">
+        <Button
+          variant={abaInternaEfetiva === "arranjo" ? "default" : "outline"}
+          size="sm"
+          onClick={() => setAbaInterna("arranjo")}
+          className="gap-2"
+        >
+          <FolderTree className="h-4 w-4" />
+          Quadro de Arranjo FCJA — Fundo → Subsérie
+        </Button>
         <Button
           variant={abaInternaEfetiva === "dossies" ? "default" : "outline"}
           size="sm"
@@ -468,7 +483,7 @@ export function TelaGestaoArquivistica({
           className="gap-2"
         >
           <FolderKanban className="h-4 w-4" />
-          1. Dossiês & Processos — Relação Orgânica ({dossies.length})
+          Dossiês &amp; Processos ({dossies.length})
         </Button>
         {podeAcessarPcdTtd && (
           <>
@@ -502,6 +517,13 @@ export function TelaGestaoArquivistica({
           Tramitações & Fluxo Interno (EPROC9–10)
         </Button>
       </div>
+
+      {abaInternaEfetiva === "arranjo" && (
+        <GerenciadorQuadroArranjo
+          podeEditar={temPermissaoArquivista}
+          onArranjoAlterado={onDocumentosAlterados}
+        />
+      )}
 
       {abaInternaEfetiva === "tramitacoes" && (
         <PainelTramitacoes acervo={acervo} dossies={dossies} />

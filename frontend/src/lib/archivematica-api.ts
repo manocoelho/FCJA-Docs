@@ -84,6 +84,11 @@ export interface PacoteSipItem {
   dossieId: string;
   codigoDossie: string;
   nucleo: string;
+  arranjoNoId?: string;
+  codearqNivel?: string;
+  nomeTransferencia?: string;
+  registroEntradaAccession?: string;
+  modoNormalizacao?: "PRESERVACAO_E_ACESSO" | "SOMENTE_PRESERVACAO" | "SOMENTE_ACESSO" | string;
   statusSip:
     | "EMPACOTADO_LOCAL"
     | "ENVIADO_ARCHIVEMATICA"
@@ -228,6 +233,10 @@ export async function criarPacoteSip(dados: {
   titulo: string;
   documentoIds: string[];
   dossieId?: string | undefined;
+  arranjoNoId?: string | undefined;
+  nomeTransferencia?: string | undefined;
+  registroEntradaAccession?: string | undefined;
+  modoNormalizacao?: string | undefined;
 }): Promise<{ mensagem: string; pacote: PacoteSipItem }> {
   const res = await fetch(`${API_BASE_URL}/api/archivematica/sips`, {
     method: "POST",

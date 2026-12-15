@@ -10,6 +10,7 @@ import {
   FileCheck2,
   FileCode2,
   FolderKanban,
+  FolderTree,
   HardDriveDownload,
   Layers,
   PackageCheck,
@@ -61,6 +62,7 @@ export function TelaArchivematicaSigad({
     resumoSip,
     regrasFpr,
     dossies,
+    nosArranjo,
     inspecaoAtiva,
     dadosDips,
     gerandoDipId,
@@ -95,8 +97,12 @@ export function TelaArchivematicaSigad({
     "metadataCsv" | "rightsCsv" | "premisXml" | "metsXml" | "termoSubmissao"
   >("metadataCsv");
 
-  // Estados do Construtor de Pacotes SIP
+  // Estados do Construtor de Pacotes SIP (Págs. 20-23 dos Requisitos do Archivematica FCJA)
   const [tituloSip, setTituloSip] = useState("");
+  const [arranjoSelecionadoSip, setArranjoSelecionadoSip] = useState<string>("NENHUM");
+  const [nomeTransferenciaSip, setNomeTransferenciaSip] = useState<string>("");
+  const [registroEntradaAccession, setRegistroEntradaAccession] = useState<string>("");
+  const [modoNormalizacaoSip, setModoNormalizacaoSip] = useState<string>("PRESERVACAO_E_ACESSO");
   const [dossieSelecionado, setDossieSelecionado] = useState<string>("NENHUM");
   const [filtroCandidatos, setFiltroCandidatos] = useState<
     "PERMANENTE_PENDENTE" | "TODOS_PENDENTES" | "TODOS"
@@ -145,9 +151,21 @@ export function TelaArchivematicaSigad({
     return m;
   }, [regrasFpr]);
 
+  const noArranjoSipObj = useMemo(
+    () => nosArranjo.find((n) => n.id === arranjoSelecionadoSip) || null,
+    [nosArranjo, arranjoSelecionadoSip]
+  );
+
   const candidatosRecolhimento = useMemo(() => {
     return acervo
       .filter((d) => {
+        if (arranjoSelecionadoSip !== "NENHUM" && noArranjoSipObj) {
+          return (
+            d.arranjoNoId === noArranjoSipObj.id ||
+            (d.codearqReferencia || "").startsWith(noArranjoSipObj.codearqCompleto) ||
+            (d.codigoClassificacao || "").startsWith(noArranjoSipObj.codearqCompleto)
+          );
+        }
         if (dossieSelecionado !== "NENHUM") {
           return String(d.dossieId || "") === dossieSelecionado;
         }
@@ -168,10 +186,11 @@ export function TelaArchivematicaSigad({
           d.nome.toLowerCase().includes(q) ||
           (d.numeroProtocolo || "").toLowerCase().includes(q) ||
           (d.codigoClassificacao || "").toLowerCase().includes(q) ||
+          (d.codearqReferencia || "").toLowerCase().includes(q) ||
           (d.nucleo || "").toLowerCase().includes(q)
         );
       });
-  }, [acervo, dossieSelecionado, filtroCandidatos, buscaDoc]);
+  }, [acervo, arranjoSelecionadoSip, noArranjoSipObj, dossieSelecionado, filtroCandidatos, buscaDoc]);
 
   const totalCandidatosPermanentes = useMemo(
     () =>
@@ -202,30 +221,45 @@ export function TelaArchivematicaSigad({
 
   function handleConstruirEnviarSip() {
     const dossieIdParam = dossieSelecionado !== "NENHUM" ? dossieSelecionado : undefined;
+    const arranjoIdParam =
+      arranjoSelecionadoSip !== "NENHUM" ? arranjoSelecionadoSip : undefined;
     const tituloFinal =
       tituloSip.trim() ||
-      `Recolhimento Permanente FCJA (${new Date().toLocaleDateString("pt-BR")})`;
+      (noArranjoSipObj
+        ? `[${noArranjoSipObj.nivelDescricao}] ${noArranjoSipObj.titulo}`
+        : `Recolhimento Permanente FCJA (${new Date().toLocaleDateString("pt-BR")})`);
 
     solicitarConfirmacao({
       titulo: "Você deseja prosseguir com a construção e envio do Pacote SIP ao Archivematica?",
       descricao:
-        "O SIGAD irá empacotar os objetos digitais em estrutura Standard Transfer + BagIt (RFC 8493) com metadata.csv, rights.csv, premis.xml e manifesto METS, iniciando o recolhimento ao RDC-Arq.",
-      categoriaNormativa: "Admissão OAIS (ISO 14721) · Recolhimento ao RDC-Arq",
+        "O SIGAD irá empacotar os objetos digitais em estrutura Standard Transfer + BagIt (RFC 8493) com nomenclatura CODEARQ (Apêndice 1), metadata.csv, rights.csv, premis.xml e manifesto METS, iniciando o recolhimento ao RDC-Arq.",
+      categoriaNormativa: "Admissão OAIS (ISO 14721) · Requisitos Archivematica FCJA (Págs. 20–23)",
       variante: "sucesso",
       rotuloConfirmar: "Sim, Gerar e Enviar Pacote SIP",
       detalhesAlvo: [
-        `Título do Pacote SIP: ${tituloFinal}`,
-        `Quantidade de objetos selecionados: ${docsMarcados.length} documento(s)`,
-        `Destino: ${urlArchivematica}`,
+        `Nome da Transferência (Pasta SIP): ${
+          nomeTransferenciaSip.trim() || "FCJA-SIP-Automático"
+        }`,
+        `Título Descritivo: ${tituloFinal}`,
+        `Normalização: ${modoNormalizacaoSip} · Registro de Entrada (Accession): ${
+          registroEntradaAccession.trim() || "Automático"
+        }`,
+        `Quantidade de objetos selecionados: ${docsMarcados.length} documento(s) -> ${urlArchivematica}`,
       ],
       onConfirmar: async () => {
         const pacote = await gerarNovoPacoteSip({
           titulo: tituloFinal,
           documentoIds: docsMarcados,
           dossieId: dossieIdParam,
+          arranjoNoId: arranjoIdParam,
+          nomeTransferencia: nomeTransferenciaSip.trim() || undefined,
+          registroEntradaAccession: registroEntradaAccession.trim() || undefined,
+          modoNormalizacao: modoNormalizacaoSip,
         });
         if (pacote) {
           setTituloSip("");
+          setNomeTransferenciaSip("");
+          setRegistroEntradaAccession("");
           setDocsMarcados([]);
           setSubAba("pacotes");
         }
@@ -440,19 +474,96 @@ export function TelaArchivematicaSigad({
             </div>
 
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+              {/* Seleção Direta por Nível do Plano de Classificação / Quadro de Arranjo (Págs. 20-21) */}
+              <div className="space-y-1.5 md:col-span-2">
+                <Label className="flex items-center gap-1.5 text-indigo-950 font-semibold">
+                  <FolderTree className="h-4 w-4 text-indigo-600" />
+                  Nível do Plano de Classificação / Quadro de Arranjo (Fundo, Grupo, Subgrupo, Série ou Subsérie)
+                </Label>
+                <Select
+                  value={arranjoSelecionadoSip}
+                  onValueChange={(val) => {
+                    setArranjoSelecionadoSip(val);
+                    if (val !== "NENHUM") {
+                      setDossieSelecionado("NENHUM");
+                      const noObj = nosArranjo.find((n) => n.id === val);
+                      if (noObj) {
+                        setNomeTransferenciaSip(noObj.nomeTransferenciaSipSugerido);
+                        setTituloSip(`[${noObj.nivelDescricao}] ${noObj.titulo}`);
+                        const idsNivel = acervo
+                          .filter(
+                            (d) =>
+                              (d.arranjoNoId === noObj.id ||
+                                (d.codearqReferencia || "").startsWith(noObj.codearqCompleto) ||
+                                (d.codigoClassificacao || "").startsWith(noObj.codearqCompleto)) &&
+                              (d.nivelAcesso || "OSTENSIVO") === "OSTENSIVO"
+                          )
+                          .map((d) => d.id);
+                        setDocsMarcados(idsNivel);
+                      }
+                    }
+                  }}
+                >
+                  <SelectTrigger className="[&>span]:truncate bg-indigo-50/40 border-indigo-200">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent className="max-h-80 w-[min(46rem,95vw)]">
+                    <SelectItem value="NENHUM">
+                      Seleção Livre de Documentos / Dossiê (Sem filtro de Nível do Quadro de Arranjo)
+                    </SelectItem>
+                    {nosArranjo.map((n) => (
+                      <SelectItem key={n.id} value={n.id}>
+                        [{n.unidadeInformacao} · {n.nivelDescricao}] {n.codearqCompleto} — {n.titulo}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
               <div className="space-y-1.5">
-                <Label>Título Descritivo do Pacote SIP (dc.description / External-Description)</Label>
+                <Label>2º Campo (Fig. 8): Nome da Transferência (CODEARQ / Pasta SIP)</Label>
                 <Input
-                  value={tituloSip}
-                  onChange={(e) => setTituloSip(e.target.value)}
-                  placeholder="Ex: Recolhimento Manuscritos José Américo — Lote 01/2026"
+                  value={nomeTransferenciaSip}
+                  onChange={(e) => setNomeTransferenciaSip(e.target.value)}
+                  placeholder="Ex: BR_PB_FCJA_AG_AJAA_GPVP_SBGP_CORRESPONDENCIAS"
+                  className="font-mono text-xs"
                 />
+              </div>
+
+              <div className="space-y-1.5">
+                <Label>3º Campo (Fig. 8): Registro de Entrada n. (Accession no AIP)</Label>
+                <Input
+                  value={registroEntradaAccession}
+                  onChange={(e) => setRegistroEntradaAccession(e.target.value)}
+                  placeholder="Opcional — nº de entrada nos eventos do AIP"
+                  className="font-mono text-xs"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <Label>Finalidade de Normalização na Ingestão (Fig. 10, pág. 23)</Label>
+                <Select value={modoNormalizacaoSip} onValueChange={setModoNormalizacaoSip}>
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="PRESERVACAO_E_ACESSO">
+                      Normalizar Preservação e Acesso (AIP + DIP — Padrão OAIS)
+                    </SelectItem>
+                    <SelectItem value="SOMENTE_PRESERVACAO">
+                      Normalizar Somente para Preservação (Apenas AIP)
+                    </SelectItem>
+                    <SelectItem value="SOMENTE_ACESSO">
+                      Normalizar Somente para Acesso (Apenas DIP)
+                    </SelectItem>
+                  </SelectContent>
+                </Select>
               </div>
 
               <div className="space-y-1.5">
                 <Label className="flex items-center gap-1.5">
                   <FolderKanban className="h-3.5 w-3.5 text-purple-600" />
-                  Vincular Dossiê / Processo Inteiro (Accession Number)
+                  Ou Vincular Dossiê / Processo Inteiro
                 </Label>
                 <Select
                   value={dossieSelecionado}
@@ -628,9 +739,9 @@ export function TelaArchivematicaSigad({
               </p>
 
               <pre className="rounded-xl bg-slate-900/90 border border-white/10 p-3.5 text-[11px] font-mono text-emerald-300 overflow-x-auto leading-relaxed">
-{`FCJA-SIP-2026-XXXX/
+{`${nomeTransferenciaSip.trim() || "BR_PB_FCJA_NIVEL_CLASSIFICACAO"}/
 ├── objects/
-│   └── (${docsMarcados.length} arquivo(s) binário(s) original(is))
+│   └── (${docsMarcados.length} arquivo(s) c/ nomenclatura CODEARQ)
 └── metadata/
     ├── metadata.csv       (15 DC + dcterms + FCJA)
     ├── rights.csv         (18 col. PREMIS Rights / LAI)
@@ -804,6 +915,20 @@ export function TelaArchivematicaSigad({
                         <span className="rounded bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600">
                           Modo: {sip.modoTransmissao}
                         </span>
+                        {sip.registroEntradaAccession && (
+                          <span className="rounded bg-indigo-50 border border-indigo-200 px-2 py-0.5 font-mono text-xs font-semibold text-indigo-800">
+                            Accession: {sip.registroEntradaAccession}
+                          </span>
+                        )}
+                        {sip.modoNormalizacao && (
+                          <span className="rounded bg-blue-50 border border-blue-200 px-2 py-0.5 text-[11px] font-semibold text-blue-800">
+                            {sip.modoNormalizacao === "SOMENTE_PRESERVACAO"
+                              ? "Só AIP"
+                              : sip.modoNormalizacao === "SOMENTE_ACESSO"
+                              ? "Só DIP"
+                              : "AIP + DIP"}
+                          </span>
+                        )}
                         {sip.codigoDossie && (
                           <span className="rounded bg-purple-50 px-2 py-0.5 font-mono text-xs font-semibold text-purple-700">
                             Accession/Dossiê: {sip.codigoDossie}

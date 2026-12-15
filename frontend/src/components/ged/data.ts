@@ -118,6 +118,32 @@ export type Doc = {
   larguraCm?: string | undefined;
   alturaCm?: string | undefined;
   dimensoesFisicas?: string | undefined;
+  // Quadro de Arranjo Multinível NOBRADE, Quadros 1-5 e Apêndice 1 das Diretrizes FCJA
+  unidadeInformacao?: "ARQUIVO" | "BIBLIOTECA" | "MUSEU" | "ADMINISTRATIVO_APEPB" | string | undefined;
+  arranjoNoId?: string | undefined;
+  codearqReferencia?: string | undefined;
+  caminhoArranjo?: string | undefined;
+  nivelDescricao?: string | undefined;
+  dataDocumentoOriginal?: string | undefined;
+  localDigitalizacao?: string | undefined;
+  pontosAcesso?: string | undefined;
+  estadoConservacao?: string | undefined;
+  direitosAutorais?: string | undefined;
+  setorOrigem?: string | undefined;
+  higienizadoDesmetalizado?: boolean | undefined;
+  profundidadeCor?: string | undefined;
+  modoCor?: string | undefined;
+  compressaoMatriz?: string | undefined;
+  perfilCorIcc?: string | undefined;
+  softwareCaptura?: string | undefined;
+  sistemaOperacionalCaptura?: string | undefined;
+  sistemaIluminacao?: string | undefined;
+  statusCq?: "PENDENTE_CQ" | "APROVADO_CQ" | "REPROVADO_RECAPTURA" | string | undefined;
+  responsavelCq?: string | undefined;
+  dataCq?: string | undefined;
+  conformidadeQuadro2?: "CONFORME" | "ALERTA_TECNICO" | "NATO_DIGITAL" | string | undefined;
+  checklistCq?: Record<string, string> | undefined;
+  observacoesCq?: string | undefined;
 };
 
 export const SUPORTES_FISICOS_OPCOES = [

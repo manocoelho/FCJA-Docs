@@ -468,7 +468,9 @@ export function AbaDifusaoDipMarcaDagua({
         ) : (
           <div className="divide-y rounded-xl border">
             {pacotesSip.map((p) => {
-              const codigoDip = p.codigoSip.replace("-SIP-", "-DIP-");
+              const codigoDip = p.codigoSip.includes("-SIP-")
+                ? p.codigoSip.replace("-SIP-", "-DIP-")
+                : `${p.codigoSip}_DIP`;
               const processandoEste = gerandoDipId === p.id;
               return (
                 <div

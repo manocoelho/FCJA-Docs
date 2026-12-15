@@ -5,19 +5,31 @@ Image Access BookTEK 5 (Scan2Net 192.168.1.50) e CZUR Planetary Scanner, além d
 cópias de difusão DIP individuais com Marca d'Água FCJA e Régua Gráfica Digital Calibrada.
 """
 
+import io
 import os
 import re
 import urllib.parse
-from typing import Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 from fastapi import APIRouter, File, Form, Header, HTTPException, Query, Request, UploadFile
 from fastapi.responses import Response
+from PIL import Image
 from pydantic import BaseModel
 
 import database
 from core.dependencies import exigir_papeis, extrair_agente_requisicao
 from models.componente_digital import ComponenteDigitalModel
 from models.documento import DocumentoModel
-from services.dip_marca_dagua_service import gerar_copia_dip_documento_individual
+from services.archivematica_service import obter_config_archivematica
+from services.controle_qualidade_service import (
+    CRITERIOS_QUADRO5_CQ,
+    exportar_planilha_apendice1_cq_xlsx,
+    registrar_controle_qualidade_documento,
+)
+from services.dip_marca_dagua_service import (
+    estampar_imagem_dip_bytes,
+    gerar_copia_dip_documento_individual,
+)
+from services.metrologia_optica_service import calcular_dimensoes_fisicas_arquivo
 from services.scanner_inbox_service import (
     capturar_lote_bandeja_no_sigad,
     diagnosticar_scanners_rede,
@@ -53,6 +65,24 @@ class CapturarLoteBandejaSchema(BaseModel):
     hipoteseLegal: Optional[str] = ""
     dossieId: Optional[str] = ""
     nomesCustomizados: Optional[Dict[str, str]] = None
+    unidadeInformacao: Optional[str] = "ARQUIVO"
+    arranjoNoId: Optional[str] = ""
+    nivelDescricao: Optional[str] = "Item"
+    dataDocumentoOriginal: Optional[str] = ""
+    localDigitalizacao: Optional[str] = "Laboratório Digitalih / GONGD / GEDA — FCJA"
+    pontosAcesso: Optional[str] = ""
+    estadoConservacao: Optional[str] = "Bom"
+    direitosAutorais: Optional[str] = "Custódia FCJA — Lei nº 9.610/1998"
+    setorOrigem: Optional[str] = ""
+    higienizadoDesmetalizado: Optional[bool] = True
+    sistemaIluminacao: Optional[str] = "Iluminação Planetária LED Controlada (Digitalih)"
+    padronizarNomesCodearq: Optional[bool] = False
+
+
+class RegistroControleQualidadeSchema(BaseModel):
+    statusCq: str = "APROVADO_CQ"
+    checklist: Dict[str, str] = {}
+    observacoesCq: Optional[str] = ""
 
 
 def _limpar_pasta(texto: str) -> str:
@@ -82,6 +112,61 @@ def _resolver_caminho_fisico_documento(db, doc: DocumentoModel) -> str:
             return caminho_comp
 
     return caminho_padrao
+
+
+EXTENSOES_IMAGEM_VISUALIZADOR = {"tif", "tiff", "jpg", "jpeg", "png", "bmp", "webp"}
+
+
+def _coletar_paginas_imagem_documento(
+    db, doc: DocumentoModel
+) -> List[Tuple[str, int, str]]:
+    """
+    Mapeia todas as páginas/frames de imagem do documento, suportando tanto:
+      1. Matriz TIFF multipágina (n_frames > 1);
+      2. Documento Composto com múltiplos componentes digitais de imagem (e-ARQ 2.1.3).
+    Retorna lista de (caminho_fisico, indice_frame, rotulo_pagina).
+    """
+    paginas: List[Tuple[str, int, str]] = []
+    comps = (
+        db.query(ComponenteDigitalModel)
+        .filter(ComponenteDigitalModel.documento_id == str(doc.id))
+        .order_by(ComponenteDigitalModel.ordem.asc())
+        .all()
+    )
+
+    arquivos_candidatos: List[Tuple[str, str]] = []
+    for c in comps:
+        if c.caminho_relativo:
+            p_abs = os.path.join(
+                database.PASTA_ARQUIVOS, c.caminho_relativo.replace("/", os.sep)
+            )
+            ext_c = os.path.splitext(p_abs)[1].lower().lstrip(".")
+            if os.path.isfile(p_abs) and ext_c in EXTENSOES_IMAGEM_VISUALIZADOR:
+                arquivos_candidatos.append((p_abs, c.nome_arquivo or os.path.basename(p_abs)))
+
+    if not arquivos_candidatos:
+        p_padrao = _resolver_caminho_fisico_documento(db, doc)
+        ext_p = os.path.splitext(p_padrao)[1].lower().lstrip(".")
+        if os.path.isfile(p_padrao) and (
+            ext_p in EXTENSOES_IMAGEM_VISUALIZADOR or (doc.ext or "").lower() == "tiff"
+        ):
+            arquivos_candidatos.append((p_padrao, doc.nome or os.path.basename(p_padrao)))
+
+    for p_arq, nome_arq in arquivos_candidatos:
+        try:
+            with Image.open(p_arq) as im:
+                n_frames = int(getattr(im, "n_frames", 1) or 1)
+        except Exception:
+            n_frames = 1
+        for f_idx in range(n_frames):
+            rotulo = (
+                f"{nome_arq} (Frame {f_idx + 1}/{n_frames})"
+                if n_frames > 1
+                else nome_arq
+            )
+            paginas.append((p_arq, f_idx, rotulo))
+
+    return paginas
 
 
 @router.get("/api/digitalizacao/bandeja")
@@ -260,5 +345,206 @@ def baixar_copia_dip_documento_individual(
         media_type=media_type,
         headers={
             "Content-Disposition": f"attachment; filename*=UTF-8''{nome_ascii}",
+        },
+    )
+
+
+@router.get("/api/documentos/{doc_id}/imagem-info")
+def obter_metadados_visualizador_imagem(
+    doc_id: str,
+    authorization: Optional[str] = Header(None),
+):
+    """
+    Retorna informações de paginação (suporte a TIFF multipágina e Documento Composto)
+    e metadados ópticos/técnicos (Quadro 3 FCJA) para o visualizador integrado no navegador.
+    """
+    agente = extrair_agente_requisicao(authorization=authorization, papel_fallback="pesquisador")
+    with database.SessionLocal() as db:
+        doc = db.query(DocumentoModel).filter(DocumentoModel.id == str(doc_id)).first()
+        if not doc:
+            raise HTTPException(status_code=404, detail="Documento não encontrado.")
+        if (doc.nivel_acesso or "OSTENSIVO").upper() == "SIGILOSO_LAI" and agente["papel"] == "pesquisador":
+            raise HTTPException(status_code=403, detail="Acesso restrito por grau de sigilo (LAI).")
+
+        paginas = _coletar_paginas_imagem_documento(db, doc)
+        if not paginas:
+            raise HTTPException(
+                status_code=404,
+                detail="Componente digital de imagem não localizado em disco.",
+            )
+
+        p0, _, _ = paginas[0]
+        ext_real = os.path.splitext(p0)[1].lower().lstrip(".")
+        metro = calcular_dimensoes_fisicas_arquivo(p0, ext=ext_real)
+
+        return {
+            "documentoId": doc.id,
+            "numeroProtocolo": doc.numero_protocolo or "",
+            "nome": doc.nome or "",
+            "extReal": ext_real,
+            "totalPaginas": len(paginas),
+            "paginas": [
+                {"numero": idx + 1, "rotulo": rot}
+                for idx, (_, _, rot) in enumerate(paginas)
+            ],
+            "larguraPx": doc.largura_px or metro.get("larguraPx") or 0,
+            "alturaPx": doc.altura_px or metro.get("alturaPx") or 0,
+            "resolucaoDpi": doc.resolucao_dpi or metro.get("resolucaoDpi") or 0,
+            "dimensoesFisicas": doc.dimensoes_fisicas or metro.get("dimensoesFisicasTexto") or "",
+            "modoCor": doc.modo_cor or metro.get("modoCor") or "",
+            "profundidadeCor": doc.profundidade_cor or metro.get("profundidadeCor") or "",
+            "compressaoMatriz": doc.compressao_matriz or metro.get("compressaoMatriz") or "",
+        }
+
+
+@router.get("/api/documentos/{doc_id}/visualizar-imagem")
+def renderizar_imagem_navegador(
+    doc_id: str,
+    pagina: int = Query(1, ge=1),
+    dip: bool = Query(False),
+    rotacao: int = Query(0),
+    max_px: int = Query(2400, ge=400, le=4500),
+    authorization: Optional[str] = Header(None),
+):
+    """
+    Converte sob demanda matrizes TIFF (.tif/.tiff — Bitonal, 8/16 bits Cinza, CMYK ou 24 bits RGB,
+    inclusive multipágina) e imagens de alta resolução em JPEG compatível com qualquer navegador,
+    permitindo alternar ao vivo entre Matriz Original Limpa e Prévia DIP (Marca d'Água FCJA + Régua 1:1),
+    com rotação real de layout (0°, 90°, 180°, 270°) sem corte de bordas no scroll.
+    """
+    rotacao_norm = (rotacao % 360 + 360) % 360
+    agente = extrair_agente_requisicao(authorization=authorization, papel_fallback="pesquisador")
+    with database.SessionLocal() as db:
+        doc = db.query(DocumentoModel).filter(DocumentoModel.id == str(doc_id)).first()
+        if not doc:
+            raise HTTPException(status_code=404, detail="Documento não encontrado.")
+        if (doc.nivel_acesso or "OSTENSIVO").upper() == "SIGILOSO_LAI" and agente["papel"] == "pesquisador":
+            raise HTTPException(status_code=403, detail="Acesso restrito por grau de sigilo (LAI).")
+
+        paginas = _coletar_paginas_imagem_documento(db, doc)
+        if not paginas:
+            raise HTTPException(status_code=404, detail="Arquivo de imagem não encontrado em disco.")
+
+        idx = min(max(0, pagina - 1), len(paginas) - 1)
+        caminho_arq, frame_idx, _ = paginas[idx]
+
+        if dip and frame_idx == 0:
+            cfg = obter_config_archivematica(db)
+            jpeg_bytes = estampar_imagem_dip_bytes(
+                caminho_imagem=caminho_arq,
+                cfg=cfg,
+                protocolo_nup=doc.numero_protocolo or "",
+                aip_uuid=doc.aip_uuid_archivematica or "",
+            )
+            if rotacao_norm in (90, 180, 270):
+                with Image.open(io.BytesIO(jpeg_bytes)) as im_dip:
+                    im_rot = im_dip.rotate(-rotacao_norm, expand=True)
+                    buf_dip = io.BytesIO()
+                    im_rot.save(buf_dip, format="JPEG", quality=90)
+                    jpeg_bytes = buf_dip.getvalue()
+            return Response(
+                content=jpeg_bytes,
+                media_type="image/jpeg",
+                headers={"Cache-Control": "no-store"},
+            )
+
+        try:
+            with Image.open(caminho_arq) as im:
+                if frame_idx > 0:
+                    try:
+                        im.seek(frame_idx)
+                    except EOFError:
+                        im.seek(0)
+                # Normaliza qualquer modo (1-bit, I;16, CMYK, RGBA) para RGB de exibição web
+                if im.mode == "I;16":
+                    quadro = im.point(lambda i: i * (1.0 / 256)).convert("L").convert("RGB")
+                elif im.mode == "RGBA":
+                    fundo = Image.new("RGB", im.size, (255, 255, 255))
+                    fundo.paste(im, mask=im.split()[3])
+                    quadro = fundo
+                else:
+                    quadro = im.convert("RGB")
+
+                if max(quadro.size) > max_px:
+                    quadro.thumbnail((max_px, max_px), Image.Resampling.LANCZOS)
+
+                if rotacao_norm in (90, 180, 270):
+                    quadro = quadro.rotate(-rotacao_norm, expand=True)
+
+                buf = io.BytesIO()
+                quadro.save(buf, format="JPEG", quality=90)
+                jpeg_out = buf.getvalue()
+        except Exception as e:
+            raise HTTPException(status_code=500, detail=f"Falha ao decodificar matriz de imagem: {e}")
+
+    return Response(
+        content=jpeg_out,
+        media_type="image/jpeg",
+        headers={"Cache-Control": "private, max-age=120"},
+    )
+
+
+@router.get("/api/digitalizacao/controle-qualidade/criterios")
+def listar_criterios_quadro5_cq():
+    """Retorna os 11+1 critérios oficiais do Quadro 5 (pág. 20) e Apêndice 1 (pág. 39) das Diretrizes FCJA."""
+    return {
+        "criterios": [
+            {"chave": ch, "titulo": tit, "definicao": df}
+            for ch, tit, df in CRITERIOS_QUADRO5_CQ
+        ]
+    }
+
+
+@router.post("/api/documentos/{doc_id}/controle-qualidade")
+def salvar_controle_qualidade_documento(
+    doc_id: str,
+    dados: RegistroControleQualidadeSchema,
+    authorization: Optional[str] = Header(None),
+    request: Request = None,
+):
+    """Registra o parecer do Controle de Qualidade da Imagem (Quadro 5 das Diretrizes FCJA)."""
+    agente = extrair_agente_requisicao(authorization=authorization, papel_fallback="arquivista")
+    exigir_papeis(agente, {"arquivista", "admin"}, "Controle de Qualidade da Imagem (Quadro 5 FCJA)")
+    ip = request.client.host if (request and request.client) else "127.0.0.1"
+
+    with database.SessionLocal() as db:
+        doc = db.query(DocumentoModel).filter(DocumentoModel.id == str(doc_id)).first()
+        if not doc:
+            raise HTTPException(status_code=404, detail="Documento não encontrado.")
+        res = registrar_controle_qualidade_documento(
+            db=db,
+            doc=doc,
+            status_cq=dados.statusCq,
+            checklist=dados.checklist,
+            observacoes_cq=dados.observacoesCq or "",
+            usuario_responsavel=agente["nome"],
+            ip_origem=ip,
+        )
+        return {"sucesso": True, **res}
+
+
+@router.get("/api/digitalizacao/controle-qualidade/exportar-apendice1")
+def baixar_planilha_apendice1_cq(
+    unidade: Optional[str] = Query(None),
+    arranjo_no_id: Optional[str] = Query(None),
+):
+    """
+    Exporta a Planilha Oficial de Controle de Qualidade — APÊNDICE 1 (pág. 39 das Diretrizes FCJA)
+    em formato Excel (.xlsx) com todas as 12 colunas normativas.
+    """
+    with database.SessionLocal() as db:
+        q = db.query(DocumentoModel)
+        if arranjo_no_id:
+            q = q.filter(DocumentoModel.arranjo_no_id == str(arranjo_no_id))
+        elif unidade and unidade.upper() not in ("TODAS", "TODOS", ""):
+            q = q.filter(DocumentoModel.unidade_informacao == unidade.upper())
+        docs = q.order_by(DocumentoModel.id.desc()).all()
+        xlsx_bytes = exportar_planilha_apendice1_cq_xlsx(docs)
+
+    return Response(
+        content=xlsx_bytes,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={
+            "Content-Disposition": 'attachment; filename="Planilha_Controle_Qualidade_Apendice1_FCJA.xlsx"',
         },
     )

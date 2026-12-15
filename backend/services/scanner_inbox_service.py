@@ -11,6 +11,7 @@ em centímetros/milímetros e captura direta no servidor sem reenvio pesado pelo
 import base64
 import io
 import os
+import platform
 import re
 import shutil
 import time
@@ -29,10 +30,16 @@ import database
 from models.componente_digital import ComponenteDigitalModel
 from models.documento import DocumentoModel
 from models.dossie import UnidadeArquivamentoModel
+from models.quadro_arranjo import NoQuadroArranjoModel
 from services.archivematica_service import obter_config_archivematica
 from services.auditoria_service import registrar_evento
+from services.controle_qualidade_service import (
+    avaliar_conformidade_quadro2,
+    obter_checklist_padrao_documento,
+)
 from services.fixidade_service import calcular_hash_sha256, identificar_formato_e_genero
 from services.metrologia_optica_service import calcular_dimensoes_fisicas_arquivo
+from services.nomenclatura_codearq_service import gerar_nome_representante_digital_codearq
 from services.protocolo_service import gerar_numero_protocolo
 from services.temporalidade_service import calcular_temporalidade_documento
 
@@ -190,6 +197,14 @@ def listar_bandeja_digitalizadoras(db: Session) -> Dict[str, Any]:
                     "miniaturaUrl": f"/api/digitalizacao/bandeja/{item_id}/miniatura",
                     "possuiMiniatura": ext_real in ("tif", "tiff", "jpg", "jpeg", "png", "pdf"),
                     "metrologia": metro,
+                    "conformidadeQuadro2": avaliar_conformidade_quadro2(
+                        ext=ext_real,
+                        categoria="",
+                        suporte_fisico="",
+                        resolucao_dpi=int(metro.get("resolucaoDpi") or 0),
+                        compressao_matriz=str(metro.get("compressaoMatriz") or ""),
+                        modo_cor=str(metro.get("modoCor") or ""),
+                    ),
                 }
             )
 
@@ -473,6 +488,48 @@ def capturar_lote_bandeja_no_sigad(
     hipotese_legal = str(metadados.get("hipoteseLegal") or "")
     dossie_id_raw = str(metadados.get("dossieId") or "").strip()
     nomes_customizados: Dict[str, str] = metadados.get("nomesCustomizados") or {}
+    arranjo_no_id_raw = str(metadados.get("arranjoNoId") or "").strip()
+    unidade_info_raw = str(metadados.get("unidadeInformacao") or "ARQUIVO").strip()
+    nivel_descricao = str(metadados.get("nivelDescricao") or "Item").strip()
+    data_doc_original = str(metadados.get("dataDocumentoOriginal") or "").strip() or str(ano)
+    local_digitalizacao = (
+        str(metadados.get("localDigitalizacao") or "").strip()
+        or "Laboratório Digitalih / GONGD / GEDA — FCJA"
+    )
+    pontos_acesso = str(metadados.get("pontosAcesso") or "").strip() or "000"
+    estado_conservacao = str(metadados.get("estadoConservacao") or "Bom").strip()
+    direitos_autorais = (
+        str(metadados.get("direitosAutorais") or "").strip()
+        or "Custódia FCJA — Lei nº 9.610/1998"
+    )
+    setor_origem = str(metadados.get("setorOrigem") or "").strip()
+    higienizado = 1 if metadados.get("higienizadoDesmetalizado", True) else 0
+    sistema_iluminacao = (
+        str(metadados.get("sistemaIluminacao") or "").strip()
+        or "Iluminação Planetária LED Controlada (Digitalih)"
+    )
+    padronizar_codearq = bool(metadados.get("padronizarNomesCodearq", False))
+
+    no_arranjo = None
+    if arranjo_no_id_raw and arranjo_no_id_raw not in ("null", "None", "NENHUM"):
+        no_arranjo = (
+            db.query(NoQuadroArranjoModel)
+            .filter(NoQuadroArranjoModel.id == arranjo_no_id_raw)
+            .first()
+        )
+    if no_arranjo:
+        if not codigo_classificacao:
+            codigo_classificacao = no_arranjo.codearq_completo
+        if not descricao_codigo:
+            descricao_codigo = no_arranjo.caminho_hierarquico
+        if not sigla:
+            sigla = no_arranjo.codearq_completo
+    unidade_final = (
+        no_arranjo.unidade_informacao
+        if no_arranjo
+        else ("ADMINISTRATIVO_APEPB" if tipo_atividade == "Atividade-Meio" else unidade_info_raw)
+    )
+    so_atual = f"{platform.system()} {platform.release()}".strip()
 
     nucleo_limpo = _limpar_nome_pasta(nucleo)
     categoria_limpa = _limpar_nome_pasta(categoria)
@@ -508,7 +565,18 @@ def capturar_lote_bandeja_no_sigad(
 
     for idx, (iid, abs_origem, ext_real, cod_maq, fator_cal) in enumerate(arquivos_validados, start=1):
         nome_orig = os.path.basename(abs_origem)
-        nome_escolhido = _limpar_nome_pasta(nomes_customizados.get(iid) or nome_orig)
+        if padronizar_codearq and no_arranjo is not None:
+            seq_item = max(1, int(no_arranjo.proximo_sequencial_item or 1))
+            nome_escolhido = gerar_nome_representante_digital_codearq(
+                codearq_base=no_arranjo.codearq_completo,
+                sequencial=seq_item,
+                ext=ext_real,
+            )
+            no_arranjo.proximo_sequencial_item = seq_item + 1
+        else:
+            nome_escolhido = _limpar_nome_pasta(nomes_customizados.get(iid) or nome_orig)
+            if no_arranjo is not None:
+                no_arranjo.proximo_sequencial_item = (no_arranjo.proximo_sequencial_item or 1) + 1
         if not os.path.splitext(nome_escolhido)[1]:
             nome_escolhido = f"{nome_escolhido}.{ext_real}"
 
@@ -526,6 +594,22 @@ def capturar_lote_bandeja_no_sigad(
         metro = calcular_dimensoes_fisicas_arquivo(
             caminho_destino, ext=ext_real, fator_calibracao=fator_cal
         )
+        aval_q2 = avaliar_conformidade_quadro2(
+            ext=ext_real,
+            categoria=categoria,
+            suporte_fisico="",
+            resolucao_dpi=int(metro.get("resolucaoDpi") or 0),
+            compressao_matriz=str(metro.get("compressaoMatriz") or ""),
+            modo_cor=str(metro.get("modoCor") or ""),
+        )
+        mapa_sw = {
+            "OMNISCAN_12": "Zeutschel OmniScan V12.12 (64-Bit)",
+            "BOOKTEK_5": "ScanWizard Scan2Net (BookTEK 5)",
+            "CZUR": "CZUR Scanner Software",
+        }
+        sw_final = str(metro.get("softwareCaptura") or "") or mapa_sw.get(cod_maq, "Digitalih SIGAD FCJA")
+        codearq_ref_item = no_arranjo.codearq_completo if no_arranjo else sigla
+        caminho_arr_item = no_arranjo.caminho_hierarquico if no_arranjo else ""
 
         caminho_relativo = f"{nucleo_limpo}/{ano}/{categoria_limpa}/{nome_escolhido}"
         url_nova = f"{base_url.rstrip('/')}/arquivos/{urllib.parse.quote(caminho_relativo)}"
@@ -600,6 +684,27 @@ def capturar_lote_bandeja_no_sigad(
                 largura_cm=str(metro.get("larguraCm") or ""),
                 altura_cm=str(metro.get("alturaCm") or ""),
                 dimensoes_fisicas=str(metro.get("dimensoesFisicasTexto") or ""),
+                unidade_informacao=unidade_final,
+                arranjo_no_id=no_arranjo.id if no_arranjo else "",
+                codearq_referencia=codearq_ref_item,
+                caminho_arranjo=caminho_arr_item,
+                nivel_descricao=nivel_descricao,
+                data_documento_original=data_doc_original,
+                local_digitalizacao=local_digitalizacao,
+                pontos_acesso=pontos_acesso,
+                estado_conservacao=estado_conservacao,
+                direitos_autorais=direitos_autorais,
+                setor_origem=setor_origem,
+                higienizado_desmetalizado=higienizado,
+                profundidade_cor=str(metro.get("profundidadeCor") or ""),
+                modo_cor=str(metro.get("modoCor") or ""),
+                compressao_matriz=str(metro.get("compressaoMatriz") or ""),
+                perfil_cor_icc=str(metro.get("perfilCorIcc") or ""),
+                software_captura=sw_final,
+                sistema_operacional_captura=so_atual,
+                sistema_iluminacao=sistema_iluminacao,
+                status_cq="PENDENTE_CQ",
+                conformidade_quadro2=aval_q2["status"],
             )
             db.add(novo_doc)
             doc_principal_composto = novo_doc
@@ -687,6 +792,28 @@ def capturar_lote_bandeja_no_sigad(
                     "larguraCm": str(metro.get("larguraCm") or ""),
                     "alturaCm": str(metro.get("alturaCm") or ""),
                     "dimensoesFisicas": str(metro.get("dimensoesFisicasTexto") or ""),
+                    "unidadeInformacao": unidade_final,
+                    "arranjoNoId": no_arranjo.id if no_arranjo else "",
+                    "codearqReferencia": codearq_ref_item,
+                    "caminhoArranjo": caminho_arr_item,
+                    "nivelDescricao": nivel_descricao,
+                    "dataDocumentoOriginal": data_doc_original,
+                    "localDigitalizacao": local_digitalizacao,
+                    "pontosAcesso": pontos_acesso,
+                    "estadoConservacao": estado_conservacao,
+                    "direitosAutorais": direitos_autorais,
+                    "setorOrigem": setor_origem,
+                    "higienizadoDesmetalizado": bool(higienizado),
+                    "profundidadeCor": str(metro.get("profundidadeCor") or ""),
+                    "modoCor": str(metro.get("modoCor") or ""),
+                    "compressaoMatriz": str(metro.get("compressaoMatriz") or ""),
+                    "perfilCorIcc": str(metro.get("perfilCorIcc") or ""),
+                    "softwareCaptura": sw_final,
+                    "sistemaOperacionalCaptura": so_atual,
+                    "sistemaIluminacao": sistema_iluminacao,
+                    "statusCq": "PENDENTE_CQ",
+                    "conformidadeQuadro2": aval_q2["status"],
+                    "checklistCq": obter_checklist_padrao_documento(novo_doc),
                 }
             )
 

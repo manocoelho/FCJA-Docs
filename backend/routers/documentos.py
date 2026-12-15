@@ -14,6 +14,7 @@ import database
 from models.documento import DocumentoModel
 from models.componente_digital import ComponenteDigitalModel
 from models.dossie import UnidadeArquivamentoModel
+from models.quadro_arranjo import NoQuadroArranjoModel
 from schemas.documento_schema import (
     AlteracaoSigiloSchema,
     AssinaturaEletronicaSchema,
@@ -49,6 +50,10 @@ from services.fixidade_service import (
     verificar_fixidade_arquivo,
 )
 from services.metrologia_optica_service import calcular_dimensoes_fisicas_arquivo
+from services.controle_qualidade_service import (
+    avaliar_conformidade_quadro2,
+    obter_checklist_padrao_documento,
+)
 from services.protocolo_service import gerar_numero_protocolo
 from services.auditoria_service import registrar_evento
 from services.eliminacao_service import executar_eliminacao_controlada
@@ -180,6 +185,32 @@ def listar_documentos(request: Request = None):
                 "larguraCm": getattr(doc, "largura_cm", "") or "",
                 "alturaCm": getattr(doc, "altura_cm", "") or "",
                 "dimensoesFisicas": getattr(doc, "dimensoes_fisicas", "") or "",
+                # Quadro de Arranjo Multinível NOBRADE, Quadros 1-5 e Apêndice 1 das Diretrizes FCJA
+                "unidadeInformacao": getattr(doc, "unidade_informacao", "ARQUIVO") or "ARQUIVO",
+                "arranjoNoId": getattr(doc, "arranjo_no_id", "") or "",
+                "codearqReferencia": getattr(doc, "codearq_referencia", "") or "",
+                "caminhoArranjo": getattr(doc, "caminho_arranjo", "") or "",
+                "nivelDescricao": getattr(doc, "nivel_descricao", "Item") or "Item",
+                "dataDocumentoOriginal": getattr(doc, "data_documento_original", "") or "",
+                "localDigitalizacao": getattr(doc, "local_digitalizacao", "") or "Laboratório Digitalih / GONGD / GEDA — FCJA",
+                "pontosAcesso": getattr(doc, "pontos_acesso", "") or "",
+                "estadoConservacao": getattr(doc, "estado_conservacao", "Bom") or "Bom",
+                "direitosAutorais": getattr(doc, "direitos_autorais", "") or "Custódia FCJA — Lei nº 9.610/1998",
+                "setorOrigem": getattr(doc, "setor_origem", "") or "",
+                "higienizadoDesmetalizado": bool(getattr(doc, "higienizado_desmetalizado", 1)),
+                "profundidadeCor": getattr(doc, "profundidade_cor", "") or "",
+                "modoCor": getattr(doc, "modo_cor", "") or "",
+                "compressaoMatriz": getattr(doc, "compressao_matriz", "") or "",
+                "perfilCorIcc": getattr(doc, "perfil_cor_icc", "") or "",
+                "softwareCaptura": getattr(doc, "software_captura", "") or "",
+                "sistemaOperacionalCaptura": getattr(doc, "sistema_operacional_captura", "") or "",
+                "sistemaIluminacao": getattr(doc, "sistema_iluminacao", "") or "",
+                "statusCq": getattr(doc, "status_cq", "PENDENTE_CQ") or "PENDENTE_CQ",
+                "responsavelCq": getattr(doc, "responsavel_cq", "") or "",
+                "dataCq": getattr(doc, "data_cq", "") or "",
+                "conformidadeQuadro2": getattr(doc, "conformidade_quadro2", "") or "",
+                "checklistCq": obter_checklist_padrao_documento(doc),
+                "observacoesCq": getattr(doc, "observacoes_cq", "") or "",
             })
 
     return documentos_formatados
@@ -208,6 +239,17 @@ def upload_documento(
     nivel_acesso: str = Form("OSTENSIVO"),
     hipotese_legal: str = Form(""),
     origem_captura: str = Form("UPLOAD_WEB"),
+    unidade_informacao: str = Form("ARQUIVO"),
+    arranjo_no_id: str = Form(""),
+    nivel_descricao: str = Form("Item"),
+    data_documento_original: str = Form(""),
+    local_digitalizacao: str = Form("Laboratório Digitalih / GONGD / GEDA — FCJA"),
+    pontos_acesso: str = Form(""),
+    estado_conservacao: str = Form("Bom"),
+    direitos_autorais: str = Form("Custódia FCJA — Lei nº 9.610/1998"),
+    setor_origem: str = Form(""),
+    higienizado_desmetalizado: int = Form(1),
+    sistema_iluminacao: str = Form("Iluminação Planetária LED Controlada (Digitalih)"),
     usuario_responsavel: str = Form("sistema"),
     papel_usuario: str = Form(""),
     authorization: Optional[str] = Header(None),
@@ -236,6 +278,15 @@ def upload_documento(
     hash_sha256 = calcular_hash_sha256(caminho_fisico)
     formato_mime, genero_doc = identificar_formato_e_genero(caminho_fisico, ext)
     metro = calcular_dimensoes_fisicas_arquivo(caminho_fisico, ext=ext)
+    aval_q2 = avaliar_conformidade_quadro2(
+        ext=ext,
+        categoria=categoria,
+        suporte_fisico="",
+        resolucao_dpi=int(metro.get("resolucaoDpi") or 0),
+        compressao_matriz=str(metro.get("compressaoMatriz") or ""),
+        modo_cor=str(metro.get("modoCor") or ""),
+    )
+    so_atual = f"{platform.system()} {platform.release()}".strip()
 
     doc_id = str(uuid.uuid4())
     agora = datetime.now()
@@ -272,6 +323,35 @@ def upload_documento(
         dossie_id_final = dossie_vinculado.id if dossie_vinculado else ""
         codigo_dossie_final = dossie_vinculado.codigo_dossie if dossie_vinculado else ""
         volume_dossie_final = (dossie_vinculado.volume_atual or 1) if dossie_vinculado else 1
+
+        no_arranjo = None
+        arranjo_limpo = (arranjo_no_id or "").strip()
+        if arranjo_limpo and arranjo_limpo not in ("null", "None", "NENHUM"):
+            no_arranjo = (
+                db.query(NoQuadroArranjoModel)
+                .filter(NoQuadroArranjoModel.id == arranjo_limpo)
+                .first()
+            )
+        codearq_ref_final = no_arranjo.codearq_completo if no_arranjo else (sigla or "")
+        caminho_arranjo_final = no_arranjo.caminho_hierarquico if no_arranjo else ""
+        unidade_final = (
+            no_arranjo.unidade_informacao
+            if no_arranjo
+            else (
+                "ADMINISTRATIVO_APEPB"
+                if tipo_atividade == "Atividade-Meio"
+                else (unidade_informacao or "ARQUIVO")
+            )
+        )
+        if no_arranjo:
+            no_arranjo.proximo_sequencial_item = (no_arranjo.proximo_sequencial_item or 1) + 1
+            if not codigo_classificacao:
+                codigo_classificacao = no_arranjo.codearq_completo
+            if not descricao_codigo:
+                descricao_codigo = no_arranjo.caminho_hierarquico
+
+        pontos_acesso_final = (pontos_acesso or "").strip() or "000"
+        data_orig_final = (data_documento_original or "").strip() or str(ano)
 
         novo_doc = DocumentoModel(
             id=doc_id,
@@ -319,6 +399,27 @@ def upload_documento(
             largura_cm=str(metro.get("larguraCm") or ""),
             altura_cm=str(metro.get("alturaCm") or ""),
             dimensoes_fisicas=str(metro.get("dimensoesFisicasTexto") or ""),
+            unidade_informacao=unidade_final,
+            arranjo_no_id=no_arranjo.id if no_arranjo else "",
+            codearq_referencia=codearq_ref_final,
+            caminho_arranjo=caminho_arranjo_final,
+            nivel_descricao=(nivel_descricao or "Item").strip(),
+            data_documento_original=data_orig_final,
+            local_digitalizacao=(local_digitalizacao or "Laboratório Digitalih / GONGD / GEDA — FCJA").strip(),
+            pontos_acesso=pontos_acesso_final,
+            estado_conservacao=(estado_conservacao or "Bom").strip(),
+            direitos_autorais=(direitos_autorais or "Custódia FCJA — Lei nº 9.610/1998").strip(),
+            setor_origem=(setor_origem or "").strip(),
+            higienizado_desmetalizado=1 if higienizado_desmetalizado else 0,
+            profundidade_cor=str(metro.get("profundidadeCor") or ""),
+            modo_cor=str(metro.get("modoCor") or ""),
+            compressao_matriz=str(metro.get("compressaoMatriz") or ""),
+            perfil_cor_icc=str(metro.get("perfilCorIcc") or ""),
+            software_captura=str(metro.get("softwareCaptura") or "Estação Web SIGAD FCJA"),
+            sistema_operacional_captura=so_atual,
+            sistema_iluminacao=(sistema_iluminacao or "").strip(),
+            status_cq="PENDENTE_CQ",
+            conformidade_quadro2=aval_q2["status"],
         )
         db.add(novo_doc)
 
@@ -412,6 +513,27 @@ def upload_documento(
         "larguraCm": str(metro.get("larguraCm") or ""),
         "alturaCm": str(metro.get("alturaCm") or ""),
         "dimensoesFisicas": str(metro.get("dimensoesFisicasTexto") or ""),
+        "unidadeInformacao": unidade_final,
+        "arranjoNoId": no_arranjo.id if no_arranjo else "",
+        "codearqReferencia": codearq_ref_final,
+        "caminhoArranjo": caminho_arranjo_final,
+        "nivelDescricao": (nivel_descricao or "Item").strip(),
+        "dataDocumentoOriginal": data_orig_final,
+        "localDigitalizacao": (local_digitalizacao or "Laboratório Digitalih / GONGD / GEDA — FCJA").strip(),
+        "pontosAcesso": pontos_acesso_final,
+        "estadoConservacao": (estado_conservacao or "Bom").strip(),
+        "direitosAutorais": (direitos_autorais or "Custódia FCJA — Lei nº 9.610/1998").strip(),
+        "setorOrigem": (setor_origem or "").strip(),
+        "higienizadoDesmetalizado": bool(higienizado_desmetalizado),
+        "profundidadeCor": str(metro.get("profundidadeCor") or ""),
+        "modoCor": str(metro.get("modoCor") or ""),
+        "compressaoMatriz": str(metro.get("compressaoMatriz") or ""),
+        "perfilCorIcc": str(metro.get("perfilCorIcc") or ""),
+        "softwareCaptura": str(metro.get("softwareCaptura") or "Estação Web SIGAD FCJA"),
+        "sistemaOperacionalCaptura": so_atual,
+        "sistemaIluminacao": (sistema_iluminacao or "").strip(),
+        "statusCq": "PENDENTE_CQ",
+        "conformidadeQuadro2": aval_q2["status"],
     }
 
 

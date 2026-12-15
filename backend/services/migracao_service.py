@@ -62,6 +62,31 @@ COLUNAS_NOVAS_DOCUMENTOS = [
     ("largura_cm", "VARCHAR(20) DEFAULT ''"),
     ("altura_cm", "VARCHAR(20) DEFAULT ''"),
     ("dimensoes_fisicas", "VARCHAR(160) DEFAULT ''"),
+    ("unidade_informacao", "VARCHAR(40) DEFAULT 'ARQUIVO'"),
+    ("arranjo_no_id", "VARCHAR(50) DEFAULT ''"),
+    ("codearq_referencia", "VARCHAR(255) DEFAULT ''"),
+    ("caminho_arranjo", "VARCHAR(800) DEFAULT ''"),
+    ("nivel_descricao", "VARCHAR(40) DEFAULT 'Item'"),
+    ("data_documento_original", "VARCHAR(80) DEFAULT ''"),
+    ("local_digitalizacao", "VARCHAR(255) DEFAULT 'Laboratório Digitalih / GONGD / GEDA — FCJA'"),
+    ("pontos_acesso", "VARCHAR(500) DEFAULT ''"),
+    ("estado_conservacao", "VARCHAR(160) DEFAULT 'Bom'"),
+    ("direitos_autorais", "VARCHAR(255) DEFAULT 'Custódia FCJA — Lei nº 9.610/1998'"),
+    ("setor_origem", "VARCHAR(160) DEFAULT ''"),
+    ("higienizado_desmetalizado", "INTEGER DEFAULT 1"),
+    ("profundidade_cor", "VARCHAR(60) DEFAULT ''"),
+    ("modo_cor", "VARCHAR(60) DEFAULT ''"),
+    ("compressao_matriz", "VARCHAR(80) DEFAULT ''"),
+    ("perfil_cor_icc", "VARCHAR(120) DEFAULT ''"),
+    ("software_captura", "VARCHAR(160) DEFAULT ''"),
+    ("sistema_operacional_captura", "VARCHAR(100) DEFAULT ''"),
+    ("sistema_iluminacao", "VARCHAR(160) DEFAULT 'Iluminação Planetária LED Controlada (Digitalih)'"),
+    ("status_cq", "VARCHAR(40) DEFAULT 'PENDENTE_CQ'"),
+    ("responsavel_cq", "VARCHAR(100) DEFAULT ''"),
+    ("data_cq", "VARCHAR(35) DEFAULT ''"),
+    ("conformidade_quadro2", "VARCHAR(40) DEFAULT ''"),
+    ("checklist_cq_json", "VARCHAR(4000) DEFAULT '{}'"),
+    ("observacoes_cq", "VARCHAR(1000) DEFAULT ''"),
 ]
 
 COLUNAS_NOVAS_COMPONENTES_DIGITAIS = [
@@ -103,6 +128,11 @@ COLUNAS_NOVAS_PACOTES_SIP = [
     ("caminho_aip_storage", "VARCHAR(500) DEFAULT ''"),
     ("dip_gerado", "INTEGER DEFAULT 0"),
     ("caminho_dip_zip", "VARCHAR(500) DEFAULT ''"),
+    ("arranjo_no_id", "VARCHAR(50) DEFAULT ''"),
+    ("codearq_nivel", "VARCHAR(255) DEFAULT ''"),
+    ("nome_transferencia", "VARCHAR(255) DEFAULT ''"),
+    ("registro_entrada_accession", "VARCHAR(120) DEFAULT ''"),
+    ("modo_normalizacao", "VARCHAR(60) DEFAULT 'PRESERVACAO_E_ACESSO'"),
 ]
 
 

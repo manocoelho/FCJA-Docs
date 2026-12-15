@@ -52,6 +52,7 @@ import {
 } from "@/lib/digitalizacao-api";
 import { SecaoComponentesRelacoesFisico } from "@/components/ged/SecaoComponentesRelacoesFisico";
 import { SecaoAssinaturaVersaoLgpd } from "@/components/ged/SecaoAssinaturaVersaoLgpd";
+import { SecaoControleQualidadeQuadrosFcja } from "@/components/ged/SecaoControleQualidadeQuadrosFcja";
 
 interface ModalMetadadosEarqProps {
   doc: Doc | null;
@@ -728,6 +729,9 @@ export function ModalMetadadosEarq({
               </div>
             )}
           </section>
+
+          {/* 4. Diretrizes FCJA (Digitalih): Quadro de Arranjo CODEARQ, Quadros 2-4 & Controle de Qualidade (Quadro 5 / Apêndice 1) */}
+          <SecaoControleQualidadeQuadrosFcja doc={doc} podeAvaliarCq={podeGovernarEarq} />
 
           {/* 5. Múltiplos Componentes Digitais (2.1.3/2.1.19), Relações Cruzadas (1.29) e Suporte Físico/Híbrido (2.4/5.5) */}
           <SecaoComponentesRelacoesFisico

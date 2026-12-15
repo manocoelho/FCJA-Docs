@@ -22,6 +22,7 @@ import {
   type RespostaListagemDips,
 } from "@/lib/archivematica-api";
 import { buscarDossies, type DossieItem } from "@/lib/pcd-dossie-api";
+import { buscarQuadroArranjo, type NoQuadroArranjoItem } from "@/lib/quadro-arranjo-api";
 
 export function useArchivematicaSigad(onAcervoAlterado?: (() => void) | undefined) {
   const [config, setConfig] = useState<ConfigArchivematica | null>(null);
@@ -35,6 +36,7 @@ export function useArchivematicaSigad(onAcervoAlterado?: (() => void) | undefine
   });
   const [regrasFpr, setRegrasFpr] = useState<RegraFprItem[]>([]);
   const [dossies, setDossies] = useState<DossieItem[]>([]);
+  const [nosArranjo, setNosArranjo] = useState<NoQuadroArranjoItem[]>([]);
   const [inspecaoAtiva, setInspecaoAtiva] = useState<InspecaoArquivosSip | null>(null);
   const [dadosDips, setDadosDips] = useState<RespostaListagemDips | null>(null);
   const [gerandoDipId, setGerandoDipId] = useState<number | null>(null);
@@ -46,18 +48,20 @@ export function useArchivematicaSigad(onAcervoAlterado?: (() => void) | undefine
   const recarregarTudo = useCallback(async () => {
     setCarregando(true);
     try {
-      const [cfg, respSips, listaDossies, respFpr, respDips] = await Promise.all([
+      const [cfg, respSips, listaDossies, respFpr, respDips, respArranjo] = await Promise.all([
         buscarConfigArchivematica(),
         buscarPacotesSip(),
         buscarDossies().catch(() => []),
         buscarRegrasFprArchivematica().catch(() => ({ regras: [] })),
         buscarPacotesDipDifusao().catch(() => null),
+        buscarQuadroArranjo().catch(() => null),
       ]);
       setConfig(cfg);
       setPacotesSip(respSips.pacotes);
       setResumoSip(respSips.resumo);
       setDossies(listaDossies);
       if (respDips) setDadosDips(respDips);
+      if (respArranjo) setNosArranjo(respArranjo.nos);
       if (respFpr && Array.isArray(respFpr.regras)) {
         setRegrasFpr(respFpr.regras);
       }
@@ -144,6 +148,10 @@ export function useArchivematicaSigad(onAcervoAlterado?: (() => void) | undefine
     titulo: string;
     documentoIds: string[];
     dossieId?: string | undefined;
+    arranjoNoId?: string | undefined;
+    nomeTransferencia?: string | undefined;
+    registroEntradaAccession?: string | undefined;
+    modoNormalizacao?: string | undefined;
   }) {
     setGerandoSip(true);
     try {
@@ -221,6 +229,7 @@ export function useArchivematicaSigad(onAcervoAlterado?: (() => void) | undefine
     resumoSip,
     regrasFpr,
     dossies,
+    nosArranjo,
     inspecaoAtiva,
     dadosDips,
     gerandoDipId,

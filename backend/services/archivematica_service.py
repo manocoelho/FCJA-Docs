@@ -17,7 +17,9 @@ from models.componente_digital import ComponenteDigitalModel
 from models.dossie import UnidadeArquivamentoModel
 from models.evento import EventoArquivisticoModel
 from models.pacote_sip import ConfigArchivematicaModel, PacoteSipModel
+from models.quadro_arranjo import NoQuadroArranjoModel
 from services.auditoria_service import registrar_evento
+from services.nomenclatura_codearq_service import gerar_nome_pacote_transferencia_sip
 from services.sip_builder_service import construir_pacote_sip_bagit
 
 
@@ -74,6 +76,11 @@ def _serializar_sip(sip: PacoteSipModel) -> Dict[str, Any]:
         "dossieId": sip.dossie_id or "",
         "codigoDossie": sip.codigo_dossie or "",
         "nucleo": sip.nucleo or "",
+        "arranjoNoId": getattr(sip, "arranjo_no_id", "") or "",
+        "codearqNivel": getattr(sip, "codearq_nivel", "") or "",
+        "nomeTransferencia": getattr(sip, "nome_transferencia", "") or sip.codigo_sip,
+        "registroEntradaAccession": getattr(sip, "registro_entrada_accession", "") or "",
+        "modoNormalizacao": getattr(sip, "modo_normalizacao", "PRESERVACAO_E_ACESSO") or "PRESERVACAO_E_ACESSO",
         "statusSip": sip.status_sip or "EMPACOTADO_LOCAL",
         "transferUuid": sip.transfer_uuid or "",
         "sipUuid": getattr(sip, "sip_uuid", "") or "",
@@ -489,6 +496,27 @@ def listar_pacotes_sip(db: Session) -> Dict[str, Any]:
     }
 
 
+def _garantir_codigo_pacote_unico(db: Session, base_codearq: str) -> str:
+    """
+    Garante unicidade do nome da pasta/pacote SIP quando nomeado pelo nível do Plano de Classificação
+    (Págs. 20-21 e Apêndice 1 dos Requisitos FCJA: sem espaços/acentos, separado por '_' e zeros à esquerda).
+    """
+    candidato = gerar_nome_pacote_transferencia_sip(base_codearq)
+    existe = (
+        db.query(PacoteSipModel)
+        .filter(PacoteSipModel.codigo_sip == candidato)
+        .first()
+    )
+    if not existe:
+        return candidato
+    seq = 2
+    while True:
+        tentativa = f"{candidato}_{seq:03d}"
+        if not db.query(PacoteSipModel).filter(PacoteSipModel.codigo_sip == tentativa).first():
+            return tentativa
+        seq += 1
+
+
 def criar_e_enviar_pacote_sip(
     db: Session,
     pasta_dados: str,
@@ -496,6 +524,10 @@ def criar_e_enviar_pacote_sip(
     titulo: str,
     doc_ids: List[str],
     dossie_id: Optional[str] = None,
+    arranjo_no_id: Optional[str] = None,
+    nome_transferencia: Optional[str] = None,
+    registro_entrada_accession: Optional[str] = None,
+    modo_normalizacao: Optional[str] = "PRESERVACAO_E_ACESSO",
     usuario_responsavel: str = "arquivista",
     ip_origem: str = "127.0.0.1",
 ) -> Dict[str, Any]:
@@ -530,8 +562,32 @@ def criar_e_enviar_pacote_sip(
                 )
                 doc_ids = [str(d.id) for d in docs_dossie]
 
+    no_arranjo_obj: Optional[NoQuadroArranjoModel] = None
+    codearq_nivel = ""
+    if arranjo_no_id and str(arranjo_no_id) not in ("NENHUM", "null", "None", ""):
+        no_arranjo_obj = (
+            db.query(NoQuadroArranjoModel)
+            .filter(NoQuadroArranjoModel.id == str(arranjo_no_id))
+            .first()
+        )
+        if no_arranjo_obj:
+            codearq_nivel = no_arranjo_obj.codearq_completo
+            if not nucleo_padrao:
+                nucleo_padrao = f"{no_arranjo_obj.unidade_informacao} — {no_arranjo_obj.titulo}"
+            if not doc_ids:
+                # Inclui documentos do nível selecionado (ou de subníveis cujo CODEARQ inicie por ele)
+                docs_arranjo = (
+                    db.query(DocumentoModel)
+                    .filter(
+                        (DocumentoModel.arranjo_no_id == no_arranjo_obj.id)
+                        | (DocumentoModel.codearq_referencia.like(f"{codearq_nivel}%"))
+                    )
+                    .all()
+                )
+                doc_ids = [str(d.id) for d in docs_arranjo]
+
     if not doc_ids:
-        raise ValueError("Selecione ao menos um documento ou dossiê com documentos para gerar o SIP.")
+        raise ValueError("Selecione ao menos um documento, nível do Plano de Classificação ou dossiê para gerar o SIP.")
 
     documentos = (
         db.query(DocumentoModel)
@@ -581,8 +637,26 @@ def criar_e_enviar_pacote_sip(
         for ev in eventos_db
     ]
 
-    codigo_sip = gerar_codigo_sip(db)
-    titulo_final = (titulo or "").strip() or f"Recolhimento RDC-Arq {codigo_sip} ({nucleo_padrao})"
+    # 2º Campo da Figura 8 (Pág. 21 dos Requisitos FCJA):
+    # 'Nome da transferência' deve corresponder ao nível do plano de classificação documental
+    # (Fundo, Grupo, Subgrupo, Série ou Subsérie), sanitizado pelas regras do Apêndice 1.
+    base_nome_transf = (nome_transferencia or "").strip() or codearq_nivel
+    if base_nome_transf:
+        codigo_sip = _garantir_codigo_pacote_unico(db, base_nome_transf)
+    else:
+        codigo_sip = gerar_codigo_sip(db)
+
+    nome_transf_final = gerar_nome_pacote_transferencia_sip(base_nome_transf) if base_nome_transf else codigo_sip
+    accession_final = (registro_entrada_accession or "").strip() or codigo_dossie or codigo_sip
+    modo_norm_final = (modo_normalizacao or "PRESERVACAO_E_ACESSO").strip().upper()
+    if modo_norm_final not in ("PRESERVACAO_E_ACESSO", "SOMENTE_PRESERVACAO", "SOMENTE_ACESSO"):
+        modo_norm_final = "PRESERVACAO_E_ACESSO"
+
+    titulo_final = (titulo or "").strip() or (
+        f"[{no_arranjo_obj.nivel_descricao}] {no_arranjo_obj.titulo} ({codigo_sip})"
+        if no_arranjo_obj
+        else f"Recolhimento RDC-Arq {codigo_sip} ({nucleo_padrao})"
+    )
 
     # Coleta todos os componentes digitais (1..N) de cada documento (e-ARQ 2.1.3 / 2.1.19)
     comps_db = (
@@ -642,13 +716,20 @@ def criar_e_enviar_pacote_sip(
             url_pkg = f"{cfg.url_archivematica.rstrip('/')}/api/v2beta/package"
             path_b64 = _montar_caminho_base64_transfer(cfg, codigo_sip, resultado_bag["pasta_sip"])
 
+            mapa_proc_cfg = {
+                "PRESERVACAO_E_ACESSO": cfg.processing_config or "automated",
+                "SOMENTE_PRESERVACAO": "normalize_for_preservation",
+                "SOMENTE_ACESSO": "normalize_for_access",
+            }
+            proc_cfg_envio = mapa_proc_cfg.get(modo_norm_final, cfg.processing_config or "automated")
+
             payload_api = json.dumps(
                 {
-                    "name": codigo_sip,
+                    "name": nome_transf_final,
                     "type": "standard",
                     "path": path_b64,
-                    "accession": codigo_dossie or codigo_sip,
-                    "processing_config": cfg.processing_config or "automated",
+                    "accession": accession_final,
+                    "processing_config": proc_cfg_envio,
                     "auto_approve": bool(cfg.auto_approve),
                 }
             ).encode("utf-8")
@@ -713,6 +794,11 @@ def criar_e_enviar_pacote_sip(
         dossie_id=str(dossie_id or ""),
         codigo_dossie=codigo_dossie,
         nucleo=nucleo_padrao,
+        arranjo_no_id=no_arranjo_obj.id if no_arranjo_obj else "",
+        codearq_nivel=codearq_nivel,
+        nome_transferencia=nome_transf_final,
+        registro_entrada_accession=accession_final,
+        modo_normalizacao=modo_norm_final,
         status_sip=status_sip,
         transfer_uuid=transfer_uuid,
         sip_uuid="",

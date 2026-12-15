@@ -55,9 +55,13 @@ class ConfigArchivematicaSchema(BaseModel):
 
 
 class CriarPacoteSipSchema(BaseModel):
-    titulo: str
+    titulo: str = ""
     documentoIds: List[str] = []
     dossieId: Optional[str] = None
+    arranjoNoId: Optional[str] = None
+    nomeTransferencia: Optional[str] = None
+    registroEntradaAccession: Optional[str] = None
+    modoNormalizacao: Optional[str] = "PRESERVACAO_E_ACESSO"
 
 
 class SincronizarSipSchema(BaseModel):
@@ -158,6 +162,10 @@ def gerar_e_enviar_sip(
                 titulo=dados.titulo,
                 doc_ids=dados.documentoIds,
                 dossie_id=dados.dossieId,
+                arranjo_no_id=dados.arranjoNoId,
+                nome_transferencia=dados.nomeTransferencia,
+                registro_entrada_accession=dados.registroEntradaAccession,
+                modo_normalizacao=dados.modoNormalizacao,
                 usuario_responsavel=agente["nome"],
                 ip_origem=ip,
             )

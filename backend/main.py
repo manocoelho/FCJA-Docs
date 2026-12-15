@@ -1,7 +1,7 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 import database
-from routers import auth, documentos, sistema, auditoria, pcd_ttd, dossies, archivematica, backup, tramitacao, digitalizacao
+from routers import auth, documentos, sistema, auditoria, pcd_ttd, dossies, archivematica, backup, tramitacao, digitalizacao, quadro_arranjo
 
 # 1. INICIALIZAÇÃO DO BANCO DE DADOS E MIGRAÇÃO AUTOMÁTICA e-ARQ v2
 database.iniciar_banco()
@@ -45,6 +45,7 @@ app.add_middleware(
 app.include_router(auth.router)
 app.include_router(documentos.router)
 app.include_router(pcd_ttd.router)
+app.include_router(quadro_arranjo.router)
 app.include_router(dossies.router)
 app.include_router(archivematica.router)
 app.include_router(digitalizacao.router)

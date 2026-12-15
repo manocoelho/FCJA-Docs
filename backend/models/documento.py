@@ -92,3 +92,36 @@ class DocumentoModel(Base):
     largura_cm = Column(String(20), default="")
     altura_cm = Column(String(20), default="")
     dimensoes_fisicas = Column(String(160), default="")
+
+    # Quadro de Arranjo Multinível NOBRADE & Unidades de Informação FCJA (Arquivo, Biblioteca, Museu)
+    unidade_informacao = Column(String(40), default="ARQUIVO")
+    arranjo_no_id = Column(String(50), index=True, default="")
+    codearq_referencia = Column(String(255), default="")
+    caminho_arranjo = Column(String(800), default="")
+    nivel_descricao = Column(String(40), default="Item")
+
+    # Metadados Descritivos NOBRADE (Quadro 4) e Preparo Digitalih (Quadro 1)
+    data_documento_original = Column(String(80), default="")  # Ex.: 1930, [1900?], ca. 1934, 1921-1926
+    local_digitalizacao = Column(String(255), default="Laboratório Digitalih / GONGD / GEDA — FCJA")
+    pontos_acesso = Column(String(500), default="")  # 3 a 5 palavras-chave (Quadro 4)
+    estado_conservacao = Column(String(160), default="Bom")
+    direitos_autorais = Column(String(255), default="Custódia FCJA — Lei nº 9.610/1998")
+    setor_origem = Column(String(160), default="")
+    higienizado_desmetalizado = Column(Integer, default=1)
+
+    # Metadados Técnicos Completos da Matriz/Derivada (Quadro 3 das Diretrizes FCJA)
+    profundidade_cor = Column(String(60), default="")
+    modo_cor = Column(String(60), default="")
+    compressao_matriz = Column(String(80), default="")
+    perfil_cor_icc = Column(String(120), default="")
+    software_captura = Column(String(160), default="")
+    sistema_operacional_captura = Column(String(100), default="")
+    sistema_iluminacao = Column(String(160), default="Iluminação Planetária LED Controlada (Digitalih)")
+
+    # Controle de Qualidade da Imagem (Quadro 2, Quadro 5 e Planilha Apêndice 1)
+    status_cq = Column(String(40), default="PENDENTE_CQ")  # PENDENTE_CQ | APROVADO_CQ | REPROVADO_RECAPTURA
+    responsavel_cq = Column(String(100), default="")
+    data_cq = Column(String(35), default="")
+    conformidade_quadro2 = Column(String(40), default="")
+    checklist_cq_json = Column(String(4000), default="{}")
+    observacoes_cq = Column(String(1000), default="")

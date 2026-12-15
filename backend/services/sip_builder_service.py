@@ -15,6 +15,7 @@ from services.fpr_archivematica_service import (
     mapear_dc_type_dcmi,
 )
 from services.metrologia_optica_service import calcular_dimensoes_fisicas_arquivo
+from services.nomenclatura_codearq_service import sanitizar_segmento_codearq
 
 # Colunas oficiais de metadata/rights.csv (Aba 3 da especificação Archivematica 1.18.0 FCJA)
 COLUNAS_RIGHTS_CSV = [
@@ -90,25 +91,26 @@ def _limpar_nome_pasta(texto: str) -> str:
     return re.sub(r'[<>:"/\\|?*]', "_", str(texto or ""))
 
 
-def _sanitizar_nome_objeto(doc_id: str, nome_original: str, ext: str) -> str:
+def _sanitizar_nome_objeto(doc_id: str, nome_original: str, ext: str, usar_codearq_limpo: bool = False) -> str:
     """
-    Gera um nome de arquivo seguro, sem caracteres especiais proibidos,
-    para a pasta objects/ do pacote Standard Transfer do Archivematica.
+    Gera um nome de arquivo em conformidade com o Apêndice 1 (pág. 36 dos Requisitos FCJA):
+    sem espaços, sem acentos/cedilha, sem pontos extras no tronco e separado por subtraço ('_').
+    Se o arquivo já estiver nomeado com o CODEARQ (BR_PB_FCJA_...), preserva o identificador limpo.
     """
-    base = "".join(
-        c if (c.isalnum() or c in ("-", "_", ".")) else "_"
-        for c in (nome_original or f"doc_{doc_id}")
-    )
-    sufixo = f".{ext.lower().lstrip('.')}" if ext else ".pdf"
-    if not base.lower().endswith(sufixo):
-        base = f"{base}{sufixo}"
-    return f"{doc_id}_{base}"
+    raw = str(nome_original or f"DOC_{doc_id}")
+    tronco_orig, _ = os.path.splitext(raw)
+    tronco_limpo = sanitizar_segmento_codearq(tronco_orig, manter_caixa=False) or f"DOC_{sanitizar_segmento_codearq(doc_id)}"
+    sufixo = f".{re.sub(r'[^a-z0-9]', '', str(ext or 'pdf').lower().lstrip('.')) or 'pdf'}"
+    if usar_codearq_limpo or tronco_limpo.startswith("BR_PB_FCJA"):
+        return f"{tronco_limpo}{sufixo}"
+    id_limpo = sanitizar_segmento_codearq(doc_id, manter_caixa=False)
+    return f"{id_limpo}_{tronco_limpo}{sufixo}"
 
 
 def _normalizar_data_iso8601(data_str: str, ano_fallback: Any) -> str:
     """
-    Converte datas em formato DD/MM/YYYY, YYYY-MM-DD ou ano puro para o padrão
-    ISO 8601 (YYYY-MM-DD) exigido pelo Archivematica 1.18.0 em dc.date e rights.csv.
+    Converte datas em formato DD/MM/YYYY, YYYY-MM-DD, notações históricas (ex.: '1930', '[1900?]',
+    'ca. 1934', '1921-1926') ou ano puro para ISO 8601 (YYYY-MM-DD) exigido pelo Archivematica.
     """
     texto = str(data_str or "").strip()
     if re.match(r"^\d{4}-\d{2}-\d{2}", texto):
@@ -117,6 +119,9 @@ def _normalizar_data_iso8601(data_str: str, ano_fallback: Any) -> str:
     if m_br:
         dia, mes, ano = m_br.groups()
         return f"{ano}-{mes}-{dia}"
+    m_ano_hist = re.search(r"(\d{4})", texto)
+    if m_ano_hist:
+        return f"{int(m_ano_hist.group(1)):04d}-01-01"
     ano_int = int(ano_fallback) if str(ano_fallback or "").isdigit() else datetime.now().year
     return f"{ano_int:04d}-01-01"
 
@@ -508,6 +513,10 @@ def construir_pacote_sip_bagit(
                 caminho_origem = _resolver_caminho_fisico_documento(pasta_arquivos, doc)
 
             destino_objeto = os.path.join(pasta_objects, nome_objeto)
+            if os.path.exists(destino_objeto):
+                b_obj, s_obj = os.path.splitext(nome_objeto)
+                nome_objeto = f"{b_obj}_{sanitizar_segmento_codearq(str(doc.id)[:6])}{s_obj}"
+                destino_objeto = os.path.join(pasta_objects, nome_objeto)
             copiado_binario_real = False
 
             if caminho_origem and os.path.isfile(caminho_origem):
@@ -551,7 +560,11 @@ def construir_pacote_sip_bagit(
                 or "application/pdf"
             )
             dc_type_dcmi = mapear_dc_type_dcmi(ext_doc, formato_mime)
-            data_iso = _normalizar_data_iso8601(getattr(doc, "data", ""), getattr(doc, "ano", None))
+            fonte_data_doc = (
+                getattr(doc, "data_documento_original", "")
+                or getattr(doc, "data", "")
+            )
+            data_iso = _normalizar_data_iso8601(fonte_data_doc, getattr(doc, "ano", None))
 
             prazo_corr = getattr(doc, "prazo_corrente_anos", 2) or 2
             prazo_inter = getattr(doc, "prazo_intermediaria_anos", 3) or 3
@@ -570,8 +583,17 @@ def construir_pacote_sip_bagit(
                 access_rights_texto = f"Restrito ({nivel_acesso})"
 
             nucleo_doc = getattr(doc, "nucleo", "") or nucleo or "FCJA"
-            cod_classe = getattr(doc, "codigo_classificacao", "") or "000"
-            dcterms_is_part_of = f"Fundo FCJA / {nucleo_doc} / Classe {cod_classe}"
+            cod_classe = (
+                getattr(doc, "codearq_referencia", "")
+                or getattr(doc, "codigo_classificacao", "")
+                or "000"
+            )
+            caminho_arr = getattr(doc, "caminho_arranjo", "")
+            dcterms_is_part_of = (
+                f"{cod_classe} ({caminho_arr})"
+                if caminho_arr
+                else f"Fundo FCJA / {nucleo_doc} / Classe {cod_classe}"
+            )
             titulo_item = (
                 f"{getattr(doc, 'nome', '')} [Comp. #{ordem_comp}: {nome_comp_orig}]"
                 if len(lista_alvo) > 1
@@ -606,6 +628,7 @@ def construir_pacote_sip_bagit(
                     "codigo_classificacao": cod_classe,
                     "descricao_codigo": getattr(doc, "descricao_codigo", "") or "",
                     "descricao_contextual": getattr(doc, "descricao", "") or "",
+                    "pontos_acesso": getattr(doc, "pontos_acesso", "") or "",
                     "prazo_guarda_texto": prazo_guarda_texto,
                     "codigo_dossie": getattr(doc, "codigo_dossie", "") or dossie_codigo or "",
                     "relacao_dc": relacao_consolidada,
@@ -640,9 +663,12 @@ def construir_pacote_sip_bagit(
         writer = csv.DictWriter(f_csv, fieldnames=COLUNAS_METADATA_CSV)
         writer.writeheader()
         for item in itens_empacotados:
+            pts_raw = str(item.get("pontos_acesso") or "").strip()
+            pts_validos = pts_raw if (pts_raw and pts_raw != "000") else ""
             assunto_dc = "; ".join(
                 p
                 for p in (
+                    pts_validos,
                     item["tipo_atividade"],
                     item["categoria"],
                     item["descricao_codigo"],

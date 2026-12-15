@@ -354,8 +354,7 @@ export function BandejaDigitalizadoras({
                 </div>
 
                 <p className="text-xs text-slate-600 leading-relaxed">
-                  <strong>OmniScan 12</strong> · <strong>BookTEK 5 (192.168.1.50)</strong> ·{" "}
-                  <strong>CZUR</strong> — entrada direta na fila com escala física real (cm/mm).
+                  <strong></strong> Entrada direta na fila com escala física real (cm/mm).
                 </p>
 
                 {mostrarFerramentasScanner && (
@@ -639,19 +638,37 @@ export function BandejaDigitalizadoras({
                       </div>
 
                       <div className="flex flex-wrap items-center justify-between gap-1">
-                        {metro?.calculadoComSucesso ? (
-                          <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[11px] font-semibold text-emerald-900">
-                            <Ruler className="h-3 w-3 text-emerald-700 shrink-0" />
-                            Real: {metro.dimensoesFisicasTexto}
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 rounded-md bg-amber-50 border border-amber-200 px-2 py-0.5 text-[11px] text-amber-800">
-                            <Ruler className="h-3 w-3 shrink-0" />
-                            {metro?.larguraPx
-                              ? `${metro.larguraPx}×${metro.alturaPx} px`
-                              : "Metrologia na captura"}
-                          </span>
-                        )}
+                        <div className="flex flex-wrap items-center gap-1">
+                          {metro?.calculadoComSucesso ? (
+                            <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[11px] font-semibold text-emerald-900">
+                              <Ruler className="h-3 w-3 text-emerald-700 shrink-0" />
+                              Real: {metro.dimensoesFisicasTexto}
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 rounded-md bg-amber-50 border border-amber-200 px-2 py-0.5 text-[11px] text-amber-800">
+                              <Ruler className="h-3 w-3 shrink-0" />
+                              {metro?.larguraPx
+                                ? `${metro.larguraPx}×${metro.alturaPx} px`
+                                : "Metrologia na captura"}
+                            </span>
+                          )}
+                          {item.conformidadeQuadro2?.status === "CONFORME" && (
+                            <span
+                              className="rounded-md bg-indigo-50 border border-indigo-200 px-1.5 py-0.5 text-[10px] font-bold text-indigo-900"
+                              title={item.conformidadeQuadro2.perfilQuadro2}
+                            >
+                              Quadro 2 OK
+                            </span>
+                          )}
+                          {item.conformidadeQuadro2?.status === "ALERTA_TECNICO" && (
+                            <span
+                              className="rounded-md bg-amber-100 border border-amber-300 px-1.5 py-0.5 text-[10px] font-bold text-amber-950"
+                              title={item.conformidadeQuadro2.alertas.join(" | ")}
+                            >
+                              Alerta Quadro 2
+                            </span>
+                          )}
+                        </div>
 
                         <button
                           type="button"

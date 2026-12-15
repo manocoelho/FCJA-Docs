@@ -95,6 +95,93 @@ def _extrair_dpi_imagem(img: Image.Image) -> Tuple[float, float, str]:
     return (0.0, 0.0, "SEM_DPI_EMBUTIDO")
 
 
+def _extrair_metadados_tecnicos_quadro3_imagem(img: Image.Image, ext_limpa: str) -> Dict[str, str]:
+    """
+    Extrai automaticamente os Metadados Técnicos do Quadro 3 (págs. 17-18 das Diretrizes FCJA):
+    Profundidade de cor, Modo de Cores (Bitonal / Grayscale / RGB), Compressão, Perfil ICC e Software.
+    """
+    modo = str(img.mode or "RGB").upper()
+    tag_v2 = getattr(img, "tag_v2", None)
+
+    # 1. Modo de Cores & Profundidade de Cor (BitsPerSample = Tag TIFF 258)
+    mapa_modo = {
+        "1": ("Bitonal", "1 bit"),
+        "L": ("Escala de cinza (Grayscale)", "8 bits"),
+        "LA": ("Escala de cinza (Grayscale)", "16 bits"),
+        "P": ("Paleta Indexada / Tons", "8 bits"),
+        "I;16": ("Escala de cinza (Alta Profundidade)", "16 bits"),
+        "RGB": ("Colorido (RGB)", "24 bits (8 bits/canal)"),
+        "RGBA": ("Colorido (RGBA)", "32 bits (8 bits/canal)"),
+        "CMYK": ("Colorido (CMYK)", "32 bits (8 bits/canal)"),
+    }
+    modo_rotulo, prof_padrao = mapa_modo.get(modo, (f"Colorido ({modo})", "24 bits"))
+
+    if tag_v2 and 258 in tag_v2:
+        bps = tag_v2.get(258)
+        if isinstance(bps, (tuple, list)) and len(bps) > 0:
+            soma_bits = sum(int(x) for x in bps)
+            prof_padrao = f"{soma_bits} bits ({int(bps[0])} bits/canal)"
+        elif isinstance(bps, int):
+            prof_padrao = f"{bps} bit" if bps == 1 else f"{bps} bits"
+            if bps == 4 and modo in ("P", "L"):
+                modo_rotulo = "Bitonal / 4 bits"
+
+    # 2. Compressão da Matriz (Quadro 2 exige 'sem compressão' para matrizes TIFF)
+    comp_raw = str(img.info.get("compression", "") or "").lower()
+    if ext_limpa in ("tif", "tiff"):
+        if comp_raw in ("raw", "none", "", "1"):
+            compressao_rotulo = "Sem compressão (Uncompressed)"
+        elif "lzw" in comp_raw:
+            compressao_rotulo = "LZW (Sem perda)"
+        elif "deflate" in comp_raw or "zip" in comp_raw:
+            compressao_rotulo = "Deflate / ZIP (Sem perda)"
+        elif "jpeg" in comp_raw:
+            compressao_rotulo = "TIFF-JPEG (Com perda)"
+        else:
+            compressao_rotulo = comp_raw.upper()
+    elif ext_limpa in ("jpg", "jpeg"):
+        compressao_rotulo = "JPEG DCT (Derivada)"
+    elif ext_limpa == "png":
+        compressao_rotulo = "PNG Deflate (Sem perda)"
+    else:
+        compressao_rotulo = comp_raw or "Nativa"
+
+    # 3. Perfil de Cor ICC (usado nas derivadas — Quadro 3, pág. 17)
+    icc_bytes = img.info.get("icc_profile")
+    perfil_icc = ""
+    if icc_bytes:
+        try:
+            texto_icc = icc_bytes.decode("latin-1", errors="ignore")
+            if "sRGB" in texto_icc:
+                perfil_icc = "ICC sRGB IEC61966-2.1"
+            elif "Adobe RGB" in texto_icc:
+                perfil_icc = "ICC Adobe RGB (1998)"
+            else:
+                perfil_icc = f"Perfil ICC Embutido ({len(icc_bytes)} bytes)"
+        except Exception:
+            perfil_icc = "Perfil ICC Embutido"
+
+    # 4. Software de Captura (TIFF Tag 305 'Software' ou EXIF 305)
+    software = ""
+    if tag_v2 and 305 in tag_v2:
+        software = str(tag_v2.get(305) or "").strip()
+    if not software:
+        try:
+            exif = img.getexif()
+            if exif and 305 in exif:
+                software = str(exif.get(305) or "").strip()
+        except Exception:
+            pass
+
+    return {
+        "modoCorRotulo": modo_rotulo,
+        "profundidadeCor": prof_padrao,
+        "compressaoMatriz": compressao_rotulo,
+        "perfilCorIcc": perfil_icc,
+        "softwareCapturaEmbutido": software,
+    }
+
+
 def _estimar_area_util_folha_mesa_escura(
     img: Image.Image, largura_cm: float, altura_cm: float
 ) -> Optional[Dict[str, Any]]:
@@ -226,6 +313,9 @@ def _extrair_metrologia_pdf(caminho_arquivo: str, fator_calibracao: float) -> Di
     if total_paginas > 1:
         partes_txt.append(f"{total_paginas} págs.")
 
+    meta_pdf = reader.metadata or {}
+    produtor_pdf = str(meta_pdf.get("/Producer") or meta_pdf.get("/Creator") or "").strip()
+
     return {
         "calculado": True,
         "calculadoComSucesso": True,
@@ -241,7 +331,11 @@ def _extrair_metrologia_pdf(caminho_arquivo: str, fator_calibracao: float) -> Di
         "formatoPapel": formato_papel,
         "formatoPadraoSugerido": formato_papel,
         "totalPaginas": total_paginas,
-        "modoCor": "PDF",
+        "modoCor": "PDF / PDF-A",
+        "profundidadeCor": "24 bits (RGB / Vetorial)" if dpi_estimado > 0 else "Vetorial PDF",
+        "compressaoMatriz": "Fluxo PDF",
+        "perfilCorIcc": "",
+        "softwareCaptura": produtor_pdf,
         "dimensoesFisicasTexto": " · ".join(partes_txt),
         "dctermsExtent": (
             f"{total_paginas} p.; {_formatar_cm_br(largura_cm)} x {_formatar_cm_br(altura_cm)} cm"
@@ -268,6 +362,10 @@ def _resultado_vazio() -> Dict[str, Any]:
         "formatoPadraoSugerido": "",
         "totalPaginas": 1,
         "modoCor": "",
+        "profundidadeCor": "",
+        "compressaoMatriz": "",
+        "perfilCorIcc": "",
+        "softwareCaptura": "",
         "dimensoesFisicasTexto": "",
         "dctermsExtent": "",
         "areaUtilFolha": None,
@@ -301,7 +399,8 @@ def calcular_dimensoes_fisicas_arquivo(
             with Image.open(caminho_arquivo) as img:
                 w_px, h_px = img.size
                 total_frames = int(getattr(img, "n_frames", 1) or 1)
-                modo_cor = str(img.mode or "RGB")
+                q3 = _extrair_metadados_tecnicos_quadro3_imagem(img, ext_limpa)
+                modo_cor = q3["modoCorRotulo"]
                 dx, dy, fonte = _extrair_dpi_imagem(img)
 
                 if (dx <= 1 or dy <= 1) and dpi_padrao_fallback > 10:
@@ -316,6 +415,10 @@ def calcular_dimensoes_fisicas_arquivo(
                         "alturaPx": h_px,
                         "totalPaginas": total_frames,
                         "modoCor": modo_cor,
+                        "profundidadeCor": q3["profundidadeCor"],
+                        "compressaoMatriz": q3["compressaoMatriz"],
+                        "perfilCorIcc": q3["perfilCorIcc"],
+                        "softwareCaptura": q3["softwareCapturaEmbutido"],
                         "dimensoesFisicasTexto": f"{w_px} × {h_px} px (DPI não informado no arquivo)",
                     }
 
@@ -357,6 +460,10 @@ def calcular_dimensoes_fisicas_arquivo(
                     "formatoPadraoSugerido": formato_papel,
                     "totalPaginas": total_frames,
                     "modoCor": modo_cor,
+                    "profundidadeCor": q3["profundidadeCor"],
+                    "compressaoMatriz": q3["compressaoMatriz"],
+                    "perfilCorIcc": q3["perfilCorIcc"],
+                    "softwareCaptura": q3["softwareCapturaEmbutido"],
                     "dimensoesFisicasTexto": " · ".join(partes_txt),
                     "dctermsExtent": (
                         f"{total_frames} img.; {_formatar_cm_br(largura_cm)} x {_formatar_cm_br(altura_cm)} cm ({dpi_medio} DPI)"

@@ -19,6 +19,14 @@ export interface MetrologiaOpticaItem {
   dctermsExtent?: string;
 }
 
+export interface AvaliacaoQuadro2Item {
+  status: "CONFORME" | "ALERTA_TECNICO" | "NATO_DIGITAL" | string;
+  dpiMinimoExigido: number;
+  perfilQuadro2: string;
+  modoCorDetectado?: string;
+  alertas: string[];
+}
+
 export interface ItemBandejaScanner {
   itemId: string;
   nomeArquivo: string;
@@ -32,6 +40,7 @@ export interface ItemBandejaScanner {
   recebidoEm: string;
   miniaturaUrl: string;
   metrologia: MetrologiaOpticaItem;
+  conformidadeQuadro2?: AvaliacaoQuadro2Item;
 }
 
 export interface RespostaBandejaScanners {
@@ -80,6 +89,18 @@ export interface PayloadCapturaBandeja {
   hipoteseLegal?: string;
   dossieId?: string;
   nomesCustomizados?: Record<string, string>;
+  unidadeInformacao?: string;
+  arranjoNoId?: string;
+  nivelDescricao?: string;
+  dataDocumentoOriginal?: string;
+  localDigitalizacao?: string;
+  pontosAcesso?: string;
+  estadoConservacao?: string;
+  direitosAutorais?: string;
+  setorOrigem?: string;
+  higienizadoDesmetalizado?: boolean;
+  sistemaIluminacao?: string;
+  padronizarNomesCodearq?: boolean;
 }
 
 export function urlMiniaturaItemBandeja(itemId: string): string {

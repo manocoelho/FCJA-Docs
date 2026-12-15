@@ -7,7 +7,9 @@ import {
   CalendarClock,
   CheckCircle2,
   CloudUpload,
+  FileSpreadsheet,
   FolderKanban,
+  FolderTree,
   Hash,
   Layers,
   Lock,
@@ -16,6 +18,7 @@ import {
   Search,
   SlidersHorizontal,
   Sparkles,
+  Wand2,
   X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -70,6 +73,12 @@ import {
   type ClassePcdItem,
   type DossieItem,
 } from "@/lib/pcd-dossie-api";
+import {
+  buscarQuadroArranjo,
+  sugerirNomesLoteCodearq,
+  urlExportarPlanilhaApendice1Cq,
+  type NoQuadroArranjoItem,
+} from "@/lib/quadro-arranjo-api";
 import type { DadosEdicaoDoc } from "@/hooks/useAcervoSigad";
 
 const EXT_POR_SUFIXO: Record<string, "pdf" | "xlsx" | "docx" | "tiff"> = {
@@ -174,6 +183,21 @@ export function TelaUpload({
   const [cadHipoteseLegal, setCadHipoteseLegal] = useState<string>("");
   const [cadDossieId, setCadDossieId] = useState<string | null>(null);
 
+  // Quadro de Arranjo Multinível NOBRADE (Unidades: Arquivo, Biblioteca, Museu) e Quadro 4 Diretrizes FCJA
+  const [modoClassificacao, setModoClassificacao] = useState<"ARRANJO_FCJA" | "PCD_FIM" | "PCD_MEIO">(
+    "ARRANJO_FCJA"
+  );
+  const [nosArranjo, setNosArranjo] = useState<NoQuadroArranjoItem[]>([]);
+  const [filtroUnidadeArranjo, setFiltroUnidadeArranjo] = useState<string>("ARQUIVO");
+  const [arranjoNoIdSel, setArranjoNoIdSel] = useState<string>("");
+  const [padronizarNomesCodearq, setPadronizarNomesCodearq] = useState<boolean>(false);
+  const [padronizandoNomes, setPadronizandoNomes] = useState<boolean>(false);
+
+  const [cadDataDocOriginal, setCadDataDocOriginal] = useState<string>("");
+  const [cadPontosAcesso, setCadPontosAcesso] = useState<string>("");
+  const [cadEstadoConservacao, setCadEstadoConservacao] = useState<string>("Bom");
+  const [cadHigienizado, setCadHigienizado] = useState<boolean>(true);
+
   // Classes de Atividade-Fim (PCD/TTD) e Dossiês Abertos
   const [classesFim, setClassesFim] = useState<
     ReadonlyArray<{
@@ -212,6 +236,22 @@ export function TelaUpload({
       })
       .catch(() => {
         setDossiesAbertos([]);
+      });
+
+    buscarQuadroArranjo()
+      .then((resp) => {
+        setNosArranjo(resp.nos);
+        const primeiro = resp.nos.find((n) => n.unidadeInformacao === "ARQUIVO") || resp.nos[0];
+        if (primeiro) {
+          setArranjoNoIdSel(primeiro.id);
+          setCadTipoAtividade("Atividade-Fim");
+          setCadCodigo(primeiro.codearqCompleto);
+          setCadDescricao(primeiro.caminhoHierarquico);
+          setCadSigla(primeiro.codearqCompleto);
+        }
+      })
+      .catch(() => {
+        setNosArranjo([]);
       });
   }, []);
 
@@ -264,6 +304,11 @@ export function TelaUpload({
 
   function alterarTipoAtividade(v: string) {
     setCadTipoAtividade(v);
+    if (v === "Atividade-Meio") {
+      setModoClassificacao("PCD_MEIO");
+    } else if (modoClassificacao === "PCD_MEIO") {
+      setModoClassificacao("ARRANJO_FCJA");
+    }
     if (v === "Atividade-Fim" && classesFim.length > 0) {
       const primeira = classesFim[0]!;
       setCadCodigo(primeira.codigo);
@@ -288,6 +333,67 @@ export function TelaUpload({
           p.sel ? { ...p, tipoAtividade: v, codigo: "", descricao: "" } : p
         )
       );
+    }
+  }
+
+  const nosArranjoFiltrados = useMemo(
+    () =>
+      nosArranjo.filter(
+        (n) => filtroUnidadeArranjo === "TODAS" || n.unidadeInformacao === filtroUnidadeArranjo
+      ),
+    [nosArranjo, filtroUnidadeArranjo]
+  );
+
+  const noArranjoAtual = useMemo(
+    () => nosArranjo.find((n) => n.id === arranjoNoIdSel) || null,
+    [nosArranjo, arranjoNoIdSel]
+  );
+
+  async function aplicarNomenclaturaCodearqNaFila() {
+    if (!noArranjoAtual) {
+      toast.error("Selecione primeiro um nível no Quadro de Arranjo FCJA.");
+      return;
+    }
+    const alvosScanner = itensBandejaAtuais.filter((i) => idsBandejaSel.includes(i.itemId));
+    const alvosPc = pendentes.filter((p) => p.sel);
+    const listaNomes = [
+      ...alvosScanner.map((i) => i.nomeArquivo),
+      ...alvosPc.map((p) => p.file.name),
+    ];
+    if (listaNomes.length === 0) {
+      toast.error("Marque ao menos um item na fila para padronizar o nome pelo CODEARQ.");
+      return;
+    }
+    setPadronizandoNomes(true);
+    try {
+      const resp = await sugerirNomesLoteCodearq(noArranjoAtual.id, listaNomes);
+      let cursor = 0;
+      const novosNomesScanner = { ...nomesBandeja };
+      for (const it of alvosScanner) {
+        const sug = resp.sugestoes[cursor]?.padronizadoCodearq;
+        if (sug) novosNomesScanner[it.itemId] = sug;
+        cursor += 1;
+      }
+      setNomesBandeja(novosNomesScanner);
+
+      const mapaPc = new Map<string, string>();
+      for (const p of alvosPc) {
+        const sug = resp.sugestoes[cursor]?.padronizadoCodearq;
+        if (sug) mapaPc.set(p.id, sug);
+        cursor += 1;
+      }
+      if (mapaPc.size > 0) {
+        setPendentes((prev) =>
+          prev.map((p) => (mapaPc.has(p.id) ? { ...p, nomeCustomizado: mapaPc.get(p.id)! } : p))
+        );
+      }
+      toast.success(
+        `${listaNomes.length} nome(s) padronizado(s) pelo CODEARQ (Apêndice 1 — sem espaços/acentos e com zeros à esquerda)!`
+      );
+    } catch (e: unknown) {
+      toast.error(e instanceof Error ? e.message : "Erro ao gerar nomes CODEARQ.");
+    } finally {
+      setPadronizandoNomes(false);
     }
   }
 
@@ -480,6 +586,19 @@ export function TelaUpload({
           hipoteseLegal: cadNivelAcesso !== "OSTENSIVO" ? cadHipoteseLegal : "",
           dossieId: cadDossieId !== null ? String(cadDossieId) : "",
           nomesCustomizados: nomesBandeja,
+          unidadeInformacao:
+            modoClassificacao === "ARRANJO_FCJA" && noArranjoAtual
+              ? noArranjoAtual.unidadeInformacao
+              : modoClassificacao === "PCD_MEIO"
+              ? "ADMINISTRATIVO_APEPB"
+              : "ARQUIVO",
+          arranjoNoId: modoClassificacao === "ARRANJO_FCJA" ? arranjoNoIdSel : "",
+          nivelDescricao: "Item",
+          dataDocumentoOriginal: cadDataDocOriginal.trim() || String(anoCapturaSelecionado),
+          pontosAcesso: cadPontosAcesso.trim() || "000",
+          estadoConservacao: cadEstadoConservacao,
+          higienizadoDesmetalizado: cadHigienizado,
+          padronizarNomesCodearq,
         });
         todosCriados.push(...respScanner.documentos);
         if (compostoAtivo && respScanner.documentos[0]) {
@@ -544,6 +663,25 @@ export function TelaUpload({
           if (principal.dossieId !== null && principal.dossieId !== undefined) {
             formData.append("dossie_id", String(principal.dossieId));
           }
+          formData.append(
+            "unidade_informacao",
+            modoClassificacao === "ARRANJO_FCJA" && noArranjoAtual
+              ? noArranjoAtual.unidadeInformacao
+              : modoClassificacao === "PCD_MEIO"
+              ? "ADMINISTRATIVO_APEPB"
+              : "ARQUIVO"
+          );
+          formData.append(
+            "arranjo_no_id",
+            modoClassificacao === "ARRANJO_FCJA" ? arranjoNoIdSel : ""
+          );
+          formData.append(
+            "data_documento_original",
+            cadDataDocOriginal.trim() || String(ano)
+          );
+          formData.append("pontos_acesso", cadPontosAcesso.trim() || "000");
+          formData.append("estado_conservacao", cadEstadoConservacao);
+          formData.append("higienizado_desmetalizado", cadHigienizado ? "1" : "0");
           formData.append("usuario_responsavel", usuarioLogado || "sistema");
           formData.append("papel_usuario", usuarioPapel || "");
 
@@ -621,6 +759,25 @@ export function TelaUpload({
             if (p.dossieId !== null && p.dossieId !== undefined) {
               formData.append("dossie_id", String(p.dossieId));
             }
+            formData.append(
+              "unidade_informacao",
+              modoClassificacao === "ARRANJO_FCJA" && noArranjoAtual
+                ? noArranjoAtual.unidadeInformacao
+                : modoClassificacao === "PCD_MEIO"
+                ? "ADMINISTRATIVO_APEPB"
+                : "ARQUIVO"
+            );
+            formData.append(
+              "arranjo_no_id",
+              modoClassificacao === "ARRANJO_FCJA" ? arranjoNoIdSel : ""
+            );
+            formData.append(
+              "data_documento_original",
+              cadDataDocOriginal.trim() || String(ano)
+            );
+            formData.append("pontos_acesso", cadPontosAcesso.trim() || "000");
+            formData.append("estado_conservacao", cadEstadoConservacao);
+            formData.append("higienizado_desmetalizado", cadHigienizado ? "1" : "0");
             formData.append("usuario_responsavel", usuarioLogado || "sistema");
             formData.append("papel_usuario", usuarioPapel || "");
 
@@ -779,6 +936,16 @@ export function TelaUpload({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <a
+            href={urlExportarPlanilhaApendice1Cq()}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50/80 px-3 py-2 text-xs font-semibold text-emerald-900 hover:bg-emerald-100 transition-colors"
+            title="Baixar Planilha Oficial de Controle de Qualidade (Apêndice 1 das Diretrizes FCJA)"
+          >
+            <FileSpreadsheet className="h-4 w-4 text-emerald-700" />
+            Planilha CQ — Apêndice 1 (.xlsx)
+          </a>
           <Button
             variant="outline"
             onClick={() => setModalFisicoHibrido(true)}
@@ -1202,14 +1369,63 @@ export function TelaUpload({
                   </div>
                 )}
 
-                {/* Campo de Descrição Contextual / Âmbito e Conteúdo (Preservação OAIS / NOBRADE / Archivematica & AtoM) */}
+                {/* Campos Normativos das Diretrizes FCJA (Quadro 1 & Quadro 4): Data do Original, Pontos de Acesso e Preparo Digitalih */}
+                <div className="space-y-1.5 md:col-span-3">
+                  <Label>Data(s) do Original (Quadro 4)</Label>
+                  <Input
+                    value={cadDataDocOriginal}
+                    onChange={(e) => setCadDataDocOriginal(e.target.value)}
+                    placeholder="Ex: 1930, [1900?], 1921-1926"
+                    className="bg-white text-xs"
+                    title="Aceita datas históricas do documento original (séculos XIX-XXI), independente da data da digitalização"
+                  />
+                </div>
+
+                <div className="space-y-1.5 md:col-span-5">
+                  <Label>Pontos de Acesso / Palavras-chave (3 a 5 termos — Quadro 4)</Label>
+                  <Input
+                    value={cadPontosAcesso}
+                    onChange={(e) => setCadPontosAcesso(e.target.value)}
+                    placeholder="Ex: Revolução de 1930; João Pessoa; Correspondência política"
+                    className="bg-white text-xs"
+                  />
+                </div>
+
+                <div className="space-y-1.5 md:col-span-4">
+                  <Label>Conservação &amp; Preparo Físico (Quadro 1)</Label>
+                  <div className="flex items-center gap-2">
+                    <Select value={cadEstadoConservacao} onValueChange={setCadEstadoConservacao}>
+                      <SelectTrigger className="bg-white text-xs flex-1">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="Bom">Conservação: Bom</SelectItem>
+                        <SelectItem value="Regular (Com manchas/dobras)">Regular (Manchas/Dobras)</SelectItem>
+                        <SelectItem value="Frágil (Suporte delicado)">Frágil (Manuseio restrito)</SelectItem>
+                        <SelectItem value="Em Restauração">Em Restauração</SelectItem>
+                      </SelectContent>
+                    </Select>
+                    <label
+                      className="flex cursor-pointer items-center gap-1.5 rounded-md border bg-slate-50 px-2.5 py-2 text-[11px] font-medium text-slate-700 shrink-0"
+                      title="Quadro 1 Diretrizes FCJA: documento higienizado e desmetalizado antes da digitalização"
+                    >
+                      <Checkbox
+                        checked={cadHigienizado}
+                        onCheckedChange={(v) => setCadHigienizado(v === true)}
+                      />
+                      Higienizado
+                    </label>
+                  </div>
+                </div>
+
+                {/* Campo de Descrição Contextual / Âmbito e Conteúdo */}
                 <div className="space-y-1.5 md:col-span-12">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <Label htmlFor="cad-descricao-contextual" className="font-semibold text-slate-800">
-                      Descrição / Contexto do Documento (Âmbito e Conteúdo — Preservação Digital)
+                      Descrição / Âmbito e Conteúdo (NOBRADE · Quadro 4)
                     </Label>
                     <span className="text-[11px] font-medium text-blue-700 bg-blue-50 border border-blue-200 rounded-md px-2 py-0.5">
-                      Exportado como <code>dc.description</code> no Archivematica e AtoM
+                      Exportado como <code>dc.description</code> no Archivematica
                     </span>
                   </div>
                   <Textarea
@@ -1230,61 +1446,234 @@ export function TelaUpload({
               </div>
             </div>
 
-            {/* SEÇÃO C: CLASSIFICAÇÃO ARQUIVÍSTICA (PCD) E TABELA DE TEMPORALIDADE (TTD) */}
+            {/* SEÇÃO C: PLANO DE CLASSIFICAÇÃO / QUADRO DE ARRANJO MULTINÍVEL FCJA, PCD & TTD */}
             <div className="space-y-4 border-t pt-5">
               <div className="flex flex-wrap items-center justify-between gap-4">
                 <div className="space-y-0.5">
                   <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-500">
                     <Layers className="h-3.5 w-3.5 text-blue-600" />
-                    C. Classificação Arquivística (PCD) & Natureza da Atividade
+                    C. Plano de Classificação Documental / Quadro de Arranjo FCJA
                   </div>
                   <p className="text-xs text-muted-foreground">
-                    Escolha a natureza da atividade (Meio ou Fim) e defina a classe documental e a tipologia.
+                    Classifique pelo Quadro de Arranjo Multinível (Fundo, Grupo, Subgrupo, Série, Subsérie) ou pelas tabelas de Atividade-Fim / Atividade-Meio (APEPB).
                   </p>
                 </div>
 
-                {/* Seletor de Atividade (Botões rápidos + Select compatível) */}
-                <div className="flex flex-wrap items-center gap-3">
-                  <div className="inline-flex rounded-xl border bg-slate-100 p-1">
-                    <button
-                      type="button"
-                      onClick={() => alterarTipoAtividade("Atividade-Meio")}
-                      className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-all ${
-                        cadTipoAtividade === "Atividade-Meio"
-                          ? "bg-white text-blue-700 shadow-xs"
-                          : "text-slate-600 hover:text-slate-900"
-                      }`}
-                    >
-                      Atividade-Meio (Administrativa)
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => alterarTipoAtividade("Atividade-Fim")}
-                      className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-all ${
-                        cadTipoAtividade === "Atividade-Fim"
-                          ? "bg-purple-600 text-white shadow-xs"
-                          : "text-slate-600 hover:text-slate-900"
-                      }`}
-                    >
-                      Atividade-Fim (Guarda Permanente FCJA)
-                    </button>
-                  </div>
-
-                  <div className="w-44">
-                    <Select value={cadTipoAtividade} onValueChange={alterarTipoAtividade}>
-                      <SelectTrigger className="h-8 text-xs bg-white">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="Atividade-Meio">Atividade-Meio</SelectItem>
-                        <SelectItem value="Atividade-Fim">Atividade-Fim (FCJA)</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
+                {/* Seletor de Regime de Classificação da Realidade FCJA */}
+                <div className="inline-flex flex-wrap rounded-xl border bg-slate-100 p-1 gap-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setModoClassificacao("ARRANJO_FCJA");
+                      setCadTipoAtividade("Atividade-Fim");
+                      if (noArranjoAtual) {
+                        setCadCodigo(noArranjoAtual.codearqCompleto);
+                        setCadDescricao(noArranjoAtual.caminhoHierarquico);
+                        setCadSigla(noArranjoAtual.codearqCompleto);
+                      }
+                    }}
+                    className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-all ${
+                      modoClassificacao === "ARRANJO_FCJA"
+                        ? "bg-indigo-600 text-white shadow-xs"
+                        : "text-slate-600 hover:text-slate-900"
+                    }`}
+                  >
+                    Quadro de Arranjo FCJA (Fundo → Subsérie)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setModoClassificacao("PCD_FIM");
+                      alterarTipoAtividade("Atividade-Fim");
+                    }}
+                    className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-all ${
+                      modoClassificacao === "PCD_FIM"
+                        ? "bg-purple-600 text-white shadow-xs"
+                        : "text-slate-600 hover:text-slate-900"
+                    }`}
+                  >
+                    Atividade-Fim (Núcleos)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setModoClassificacao("PCD_MEIO");
+                      alterarTipoAtividade("Atividade-Meio");
+                    }}
+                    className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-all ${
+                      modoClassificacao === "PCD_MEIO"
+                        ? "bg-white text-blue-700 shadow-xs"
+                        : "text-slate-600 hover:text-slate-900"
+                    }`}
+                  >
+                    Atividade-Meio (APEPB)
+                  </button>
                 </div>
               </div>
 
-              {cadTipoAtividade === "Atividade-Meio" ? (
+              {modoClassificacao === "ARRANJO_FCJA" ? (
+                <div className="w-full rounded-2xl border border-indigo-200 bg-gradient-to-b from-indigo-50/60 to-slate-50/60 p-5 space-y-4">
+                  <div className="grid grid-cols-1 gap-4 md:grid-cols-12">
+                    <div className="space-y-1.5 md:col-span-3">
+                      <Label className="text-xs font-bold uppercase tracking-wider text-indigo-900">
+                        Unidade de Informação FCJA
+                      </Label>
+                      <Select
+                        value={filtroUnidadeArranjo}
+                        onValueChange={(u) => {
+                          setFiltroUnidadeArranjo(u);
+                          const candidato = nosArranjo.find(
+                            (n) => u === "TODAS" || n.unidadeInformacao === u
+                          );
+                          if (candidato) {
+                            setArranjoNoIdSel(candidato.id);
+                            setCadCodigo(candidato.codearqCompleto);
+                            setCadDescricao(candidato.caminhoHierarquico);
+                            setCadSigla(candidato.codearqCompleto);
+                          }
+                        }}
+                      >
+                        <SelectTrigger className="bg-white">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="ARQUIVO">Arquivo (GEDA / Governadores / MDPB)</SelectItem>
+                          <SelectItem value="BIBLIOTECA">Biblioteca &amp; Hemeroteca</SelectItem>
+                          <SelectItem value="MUSEU">Museu Casa de José Américo</SelectItem>
+                          <SelectItem value="TODAS">Todas as Unidades</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+
+                    <div className="space-y-1.5 md:col-span-6">
+                      <Label className="text-xs font-bold uppercase tracking-wider text-indigo-900 flex items-center gap-1.5">
+                        <FolderTree className="h-3.5 w-3.5 text-indigo-600" />
+                        Nível do Plano de Classificação (Fundo / Grupo / Subgrupo / Série / Subsérie)
+                      </Label>
+                      <Select
+                        value={arranjoNoIdSel}
+                        onValueChange={(idNo) => {
+                          setArranjoNoIdSel(idNo);
+                          const obj = nosArranjo.find((n) => n.id === idNo);
+                          if (obj) {
+                            setCadCodigo(obj.codearqCompleto);
+                            setCadDescricao(obj.caminhoHierarquico);
+                            setCadSigla(obj.codearqCompleto);
+                            setPendentes((prev) =>
+                              prev.map((p) =>
+                                p.sel
+                                  ? {
+                                      ...p,
+                                      tipoAtividade: "Atividade-Fim",
+                                      codigo: obj.codearqCompleto,
+                                      descricao: obj.caminhoHierarquico,
+                                      sigla: obj.codearqCompleto,
+                                    }
+                                  : p
+                              )
+                            );
+                          }
+                        }}
+                      >
+                        <SelectTrigger className="[&>span]:truncate bg-white">
+                          <SelectValue placeholder="Selecione o Fundo, Grupo, Subgrupo, Série ou Subsérie..." />
+                        </SelectTrigger>
+                        <SelectContent className="max-h-80 w-[min(46rem,95vw)] overflow-y-auto p-2">
+                          {nosArranjoFiltrados.map((n) => (
+                            <SelectItem
+                              key={n.id}
+                              value={n.id}
+                              className="items-start whitespace-normal py-2 px-3"
+                            >
+                              <span className="block font-mono text-xs font-bold text-indigo-800">
+                                [{n.nivelDescricao}] {n.codearqCompleto} — {n.titulo}
+                              </span>
+                              <span className="block text-[11px] text-slate-500">
+                                {n.caminhoHierarquico}
+                              </span>
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+
+                    <div className="space-y-1.5 md:col-span-3">
+                      <Label className="text-xs font-bold uppercase tracking-wider text-indigo-900">
+                        Gênero / Tipologia Documental
+                      </Label>
+                      <Select
+                        value={cadTipo}
+                        onValueChange={(v) => {
+                          setCadTipo(v);
+                          setPendentes((prev) =>
+                            prev.map((p) => (p.sel ? { ...p, tipo: v } : p))
+                          );
+                        }}
+                      >
+                        <SelectTrigger className="[&>span]:truncate bg-white">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent className="max-h-80 w-[min(30rem,95vw)] overflow-y-auto p-2">
+                          {[
+                            "Manuscrito",
+                            "Correspondência / Carta",
+                            "Fotografia",
+                            "Negativo Fotográfico / Diapositivo",
+                            "Planta / Mapa Cartográfico",
+                            "Gravura / Cartaz / Desenho",
+                            "Microfilme / Microficha",
+                            ...TIPOLOGIAS_MEIO,
+                          ].map((t) => (
+                            <SelectItem key={t} value={t} className="text-xs">
+                              {t}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  </div>
+
+                  {/* Barra de Nomenclatura Padronizada CODEARQ (Apêndice 1, pág. 36) */}
+                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-indigo-200 bg-white px-4 py-2.5 text-xs">
+                    <div className="space-y-0.5">
+                      <p className="font-semibold text-slate-900">
+                        CODEARQ Selecionado:{" "}
+                        <code className="text-indigo-700 font-bold">
+                          {noArranjoAtual?.codearqCompleto || "BR_PB_FCJA"}
+                        </code>
+                      </p>
+                      <p className="text-[11px] text-slate-500">
+                        Apêndice 1 FCJA: sem espaços, acentos ou cedilha, separado por{" "}
+                        <code>_</code> e com zeros à esquerda (ex.:{" "}
+                        <code>{noArranjoAtual?.codearqCompleto || "BR_PB_FCJA"}_0001.tif</code>).
+                      </p>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-3">
+                      <label className="flex cursor-pointer items-center gap-1.5 text-xs font-medium text-slate-700">
+                        <Checkbox
+                          checked={padronizarNomesCodearq}
+                          onCheckedChange={(v) => setPadronizarNomesCodearq(v === true)}
+                        />
+                        Auto-nomear da bandeja pelo CODEARQ
+                      </label>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={padronizandoNomes || totalMarcadosUnificados === 0}
+                        onClick={aplicarNomenclaturaCodearqNaFila}
+                        className="h-8 gap-1.5 border-indigo-300 bg-indigo-50 text-indigo-900 hover:bg-indigo-100 text-xs"
+                      >
+                        <Wand2 className="h-3.5 w-3.5 text-indigo-700" />
+                        {padronizandoNomes
+                          ? "Padronizando..."
+                          : "Padronizar Nomes da Fila pelo CODEARQ"}
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+              ) : modoClassificacao === "PCD_MEIO" ? (
                 <SeletorHierarquico
                   onSelecionar={(codigo, descricao) => {
                     setCadCodigo(codigo);

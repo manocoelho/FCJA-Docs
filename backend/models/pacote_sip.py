@@ -22,6 +22,13 @@ class PacoteSipModel(Base):
     codigo_dossie = Column(String(80), default="")
     nucleo = Column(String(255), default="")
 
+    # Alinhamento às Págs. 20-23 dos Requisitos do Archivematica da FCJA (Figuras 7, 8 e 10)
+    arranjo_no_id = Column(String(50), default="")
+    codearq_nivel = Column(String(255), default="")
+    nome_transferencia = Column(String(255), default="")  # 2º campo Fig. 8: Nome do nível do Plano de Classificação
+    registro_entrada_accession = Column(String(120), default="")  # 3º campo Fig. 8: Registro de entrada número
+    modo_normalizacao = Column(String(60), default="PRESERVACAO_E_ACESSO")  # Fig. 10: PRESERVACAO_E_ACESSO | SOMENTE_PRESERVACAO | SOMENTE_ACESSO
+
     # Status no Pipeline OAIS (SIGAD -> Archivematica -> Storage Service AIP)
     # EMPACOTADO_LOCAL | ENVIADO_ARCHIVEMATICA | EM_PROCESSAMENTO_AIP | ARMAZENADO_AIP | ERRO_TRANSMISSAO
     status_sip = Column(String(50), index=True, default="EMPACOTADO_LOCAL")
