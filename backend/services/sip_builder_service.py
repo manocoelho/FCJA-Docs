@@ -14,6 +14,7 @@ from services.fpr_archivematica_service import (
     analisar_conformidade_fpr,
     mapear_dc_type_dcmi,
 )
+from services.metrologia_optica_service import calcular_dimensoes_fisicas_arquivo
 
 # Colunas oficiais de metadata/rights.csv (Aba 3 da especificação Archivematica 1.18.0 FCJA)
 COLUNAS_RIGHTS_CSV = [
@@ -57,6 +58,7 @@ COLUNAS_METADATA_CSV = [
     "dc.rights",
     "dcterms.isPartOf",
     "dcterms.accessRights",
+    "dcterms.extent",
     "classificacao",
     "prazo_guarda",
     "destinacao_prevista",
@@ -616,6 +618,14 @@ def construir_pacote_sip_bagit(
                     "hash_sha256": (getattr(comp_obj, "hash_sha256", "") if comp_obj is not None else "") or getattr(doc, "hash_sha256", "") or sha256_objeto,
                     "hash_sha256_empacotado": sha256_objeto,
                     "binario_real_copiado": copiado_binario_real,
+                    "dimensoes_fisicas": (
+                        getattr(doc, "dimensoes_fisicas", "")
+                        or (
+                            calcular_dimensoes_fisicas_arquivo(destino_objeto, ext=ext_doc).get("dimensoesFisicasTexto", "")
+                            if copiado_binario_real
+                            else ""
+                        )
+                    ),
                     "fpr_puid": regra_fpr["puidPronom"],
                     "fpr_descricao": regra_fpr["descricaoFormato"],
                     "fpr_acao_preservacao": regra_fpr["acaoPreservacao"],
@@ -672,6 +682,7 @@ def construir_pacote_sip_bagit(
                     "dc.rights": item["dc_rights_texto"],
                     "dcterms.isPartOf": item["dcterms_is_part_of"],
                     "dcterms.accessRights": item["access_rights_texto"],
+                    "dcterms.extent": item.get("dimensoes_fisicas") or f"{item['tamanho']} bytes",
                     "classificacao": item["codigo_classificacao"],
                     "prazo_guarda": item["prazo_guarda_texto"],
                     "destinacao_prevista": item["destinacao_prevista"],

@@ -6,8 +6,11 @@ import {
   Fingerprint,
   Lock,
   RefreshCw,
+  Ruler,
+  ScanLine,
   ShieldAlert,
   ShieldCheck,
+  Stamp,
   Unlock,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -43,6 +46,10 @@ import {
 } from "@/lib/formatters";
 import { buscarClassesPcd, type ClassePcdItem } from "@/lib/pcd-dossie-api";
 import { alterarSigiloDocumento, reclassificarDocumento } from "@/lib/sigad-api";
+import {
+  baixarCopiaDipDocumentoIndividual,
+  rotuloOrigemCaptura,
+} from "@/lib/digitalizacao-api";
 import { SecaoComponentesRelacoesFisico } from "@/components/ged/SecaoComponentesRelacoesFisico";
 import { SecaoAssinaturaVersaoLgpd } from "@/components/ged/SecaoAssinaturaVersaoLgpd";
 
@@ -60,6 +67,7 @@ export function ModalMetadadosEarq({
   onVerificarFixidade,
 }: ModalMetadadosEarqProps) {
   const [verificando, setVerificando] = useState(false);
+  const [baixandoDip, setBaixandoDip] = useState(false);
   const [painelAcao, setPainelAcao] = useState<"nenhum" | "sigilo" | "reclassificar">("nenhum");
   const [classesDisponiveis, setClassesDisponiveis] = useState<ClassePcdItem[]>([]);
 
@@ -210,7 +218,27 @@ export function ModalMetadadosEarq({
     toast.success(`${rotulo} copiado para a área de transferência`);
   }
 
+  async function acionarDownloadCopiaDip() {
+    if (!doc) return;
+    setBaixandoDip(true);
+    try {
+      await baixarCopiaDipDocumentoIndividual(doc.id, doc.nome);
+      toast.success("Cópia de Difusão (DIP) gerada com Marca d'Água FCJA e Escala Física!", {
+        description: "A matriz original no repositório permanece 100% intacta.",
+      });
+    } catch (e: unknown) {
+      toast.error(
+        e instanceof Error ? e.message : "Erro ao gerar cópia DIP com marca d'água."
+      );
+    } finally {
+      setBaixandoDip(false);
+    }
+  }
+
   const integro = doc.fixidadeVerificada !== false;
+  const suportaDipVisual =
+    (doc.meio || "DIGITAL") !== "NAO_DIGITAL" &&
+    (doc.ext === "pdf" || doc.ext === "tiff");
 
   return (
     <Dialog open={doc !== null} onOpenChange={(o) => !o && onClose()}>
@@ -601,6 +629,58 @@ export function ModalMetadadosEarq({
                 <p className="mt-0.5 font-medium text-slate-900">
                   {doc.ultimaVerificacaoFixidade || `${doc.upload} ${doc.hora || ""}`}
                 </p>
+              </div>
+            </div>
+
+            {/* Metrologia Óptica 1:1 (Tamanho Físico Real sem régua física) & Equipamento de Captura */}
+            <div className="rounded-lg border border-indigo-200 bg-white p-3 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-xs font-bold text-indigo-900">
+                  <Ruler className="h-3.5 w-3.5 text-indigo-600" />
+                  Metrologia Óptica 1:1 &amp; Proveniência de Digitalização (<code>dcterms.extent</code>)
+                </span>
+                {suportaDipVisual && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={baixandoDip}
+                    onClick={acionarDownloadCopiaDip}
+                    className="h-7 gap-1.5 text-xs border-indigo-200 bg-indigo-50/70 text-indigo-900 hover:bg-indigo-100"
+                  >
+                    <Stamp className="h-3.5 w-3.5 text-indigo-700" />
+                    {baixandoDip
+                      ? "Estampando DIP..."
+                      : "Baixar Cópia DIP (Marca d'Água FCJA + Escala)"}
+                  </Button>
+                )}
+              </div>
+              <div className="grid gap-3 sm:grid-cols-3 text-xs">
+                <div>
+                  <p className="text-muted-foreground">Dimensões Físicas Reais do Original</p>
+                  <p className="mt-0.5 font-semibold text-emerald-800">
+                    {doc.dimensoesFisicas ||
+                      (doc.larguraCm && doc.alturaCm
+                        ? `${doc.larguraCm} × ${doc.alturaCm} cm`
+                        : "Nato-digital / Sem matriz raster")}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-muted-foreground">Resolução Óptica &amp; Matriz</p>
+                  <p className="mt-0.5 font-mono font-medium text-slate-800">
+                    {doc.resolucaoDpi ? `${doc.resolucaoDpi} DPI` : "—"}
+                    {doc.larguraPx && doc.alturaPx
+                      ? ` (${doc.larguraPx} × ${doc.alturaPx} px)`
+                      : ""}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-muted-foreground">Estação / Digitalizadora de Origem</p>
+                  <p className="mt-0.5 inline-flex items-center gap-1 font-medium text-slate-900">
+                    <ScanLine className="h-3.5 w-3.5 text-indigo-600" />
+                    {rotuloOrigemCaptura(doc.origemCaptura)}
+                  </p>
+                </div>
               </div>
             </div>
 

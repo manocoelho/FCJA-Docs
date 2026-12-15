@@ -1,0 +1,264 @@
+"""
+Router da Central Unificada de Digitalizadoras & Derivadas DIP Individuais (SRP) — SIGAD FCJA.
+Unifica o recebimento de documentos digitalizados pelo Zeutschel OmniScan 12,
+Image Access BookTEK 5 (Scan2Net 192.168.1.50) e CZUR Planetary Scanner, além de servir
+cópias de difusão DIP individuais com Marca d'Água FCJA e Régua Gráfica Digital Calibrada.
+"""
+
+import os
+import re
+import urllib.parse
+from typing import Dict, List, Optional
+from fastapi import APIRouter, File, Form, Header, HTTPException, Query, Request, UploadFile
+from fastapi.responses import Response
+from pydantic import BaseModel
+
+import database
+from core.dependencies import exigir_papeis, extrair_agente_requisicao
+from models.componente_digital import ComponenteDigitalModel
+from models.documento import DocumentoModel
+from services.dip_marca_dagua_service import gerar_copia_dip_documento_individual
+from services.scanner_inbox_service import (
+    capturar_lote_bandeja_no_sigad,
+    diagnosticar_scanners_rede,
+    gerar_amostra_teste_scanner,
+    gerar_miniatura_jpeg_bandeja,
+    listar_bandeja_digitalizadoras,
+    receber_arquivo_ponte_scanner,
+    remover_item_bandeja,
+)
+
+router = APIRouter()
+
+
+class SimularAmostraScannerSchema(BaseModel):
+    scanner: str = "omniscan"
+    dpi: int = 300
+
+
+class CapturarLoteBandejaSchema(BaseModel):
+    itemIds: List[str]
+    agruparComoComposto: bool = False
+    nucleo: str
+    sigla: Optional[str] = ""
+    ano: int = 2026
+    categoria: str = "Relatório"
+    tipoAtividade: str = "Atividade-Fim"
+    codigoClassificacao: Optional[str] = ""
+    descricaoCodigo: Optional[str] = ""
+    descricao: Optional[str] = ""
+    autor: Optional[str] = "Fundação Casa de José Américo (FCJA)"
+    statusDocumento: Optional[str] = "ORIGINAL"
+    nivelAcesso: Optional[str] = "OSTENSIVO"
+    hipoteseLegal: Optional[str] = ""
+    dossieId: Optional[str] = ""
+    nomesCustomizados: Optional[Dict[str, str]] = None
+
+
+def _limpar_pasta(texto: str) -> str:
+    return re.sub(r'[<>:"/\\|?*]', "_", str(texto or ""))
+
+
+def _resolver_caminho_fisico_documento(db, doc: DocumentoModel) -> str:
+    caminho_padrao = os.path.join(
+        database.PASTA_ARQUIVOS,
+        _limpar_pasta(doc.nucleo),
+        str(doc.ano),
+        _limpar_pasta(doc.categoria),
+        doc.nome,
+    )
+    if os.path.isfile(caminho_padrao):
+        return caminho_padrao
+
+    comp = (
+        db.query(ComponenteDigitalModel)
+        .filter(ComponenteDigitalModel.documento_id == str(doc.id))
+        .order_by(ComponenteDigitalModel.ordem.asc())
+        .first()
+    )
+    if comp and comp.caminho_relativo:
+        caminho_comp = os.path.join(database.PASTA_ARQUIVOS, comp.caminho_relativo.replace("/", os.sep))
+        if os.path.isfile(caminho_comp):
+            return caminho_comp
+
+    return caminho_padrao
+
+
+@router.get("/api/digitalizacao/bandeja")
+def obter_bandeja_digitalizadoras():
+    """Lista os documentos recém-digitalizados aguardando indexação arquivística na Bandeja Unificada."""
+    with database.SessionLocal() as db:
+        return listar_bandeja_digitalizadoras(db)
+
+
+@router.get("/api/digitalizacao/bandeja/{item_id}/miniatura")
+def obter_miniatura_item_bandeja(item_id: str):
+    """Serve miniatura JPEG leve (suporta inclusive matrizes .tif/.tiff não suportadas nativamente pelos browsers)."""
+    try:
+        jpeg_bytes = gerar_miniatura_jpeg_bandeja(item_id)
+        return Response(
+            content=jpeg_bytes,
+            media_type="image/jpeg",
+            headers={"Cache-Control": "private, max-age=60"},
+        )
+    except (FileNotFoundError, ValueError) as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+
+@router.delete("/api/digitalizacao/bandeja/{item_id}")
+def descartar_item_bandeja(
+    item_id: str,
+    authorization: Optional[str] = Header(None),
+):
+    """Descarta uma digitalização de teste ou duplicada da bandeja de entrada antes da captura oficial."""
+    agente = extrair_agente_requisicao(authorization=authorization, papel_fallback="arquivista")
+    exigir_papeis(agente, {"arquivista", "admin"}, "Descarte de Item da Bandeja de Digitalização")
+    try:
+        ok = remover_item_bandeja(item_id)
+        if not ok:
+            raise HTTPException(status_code=404, detail="Arquivo não encontrado na bandeja.")
+        return {"sucesso": True, "mensagem": "Arquivo removido da bandeja de digitalização."}
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@router.post("/api/digitalizacao/ponte-upload")
+async def receber_upload_agente_ponte(
+    file: UploadFile = File(...),
+    scanner: str = Form("omniscan"),
+    x_scanner_bridge_key: Optional[str] = Header(None),
+    authorization: Optional[str] = Header(None),
+):
+    """
+    Endpoint receptor do Agente Ponte FCJA (`scripts/scanners/agente_ponte_fcja.py`) para estações USB
+    (Zeutschel OmniScan 12, CZUR ou BookTEK 5). Aceita chave `X-Scanner-Bridge-Key` configurada em `.env`
+    ou sessão autenticada de arquivista/admin.
+    """
+    chave_env = (os.getenv("FCJA_SCANNER_BRIDGE_KEY") or "").strip()
+    if chave_env:
+        if (x_scanner_bridge_key or "").strip() != chave_env and not authorization:
+            raise HTTPException(
+                status_code=401,
+                detail="Chave X-Scanner-Bridge-Key inválida para a Ponte de Digitalização FCJA.",
+            )
+
+    conteudo = await file.read()
+    if not conteudo:
+        raise HTTPException(status_code=400, detail="Arquivo enviado pela estação de digitalização está vazio.")
+
+    try:
+        return receber_arquivo_ponte_scanner(
+            conteudo_bytes=conteudo,
+            nome_arquivo=file.filename or "digitalizacao.tif",
+            scanner_origem=scanner,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@router.post("/api/digitalizacao/simular-amostra")
+def simular_amostra_calibrada_scanner(
+    dados: SimularAmostraScannerSchema,
+    authorization: Optional[str] = Header(None),
+):
+    """
+    Deposita uma matriz TIFF A4 calibrada 1:1 (ex.: 300 DPI -> 21,0 x 29,7 cm) na subpasta da
+    digitalizadora escolhida para homologação imediata do fluxo sem precisar acionar o hardware físico.
+    """
+    agente = extrair_agente_requisicao(authorization=authorization, papel_fallback="arquivista")
+    exigir_papeis(agente, {"arquivista", "admin"}, "Geração de Matriz de Homologação na Bandeja")
+    return gerar_amostra_teste_scanner(scanner=dados.scanner, dpi=dados.dpi)
+
+
+@router.post("/api/digitalizacao/diagnosticar")
+def diagnosticar_digitalizadoras():
+    """Executa diagnóstico do Hot Folder unificado e conectividade HTTP com o BookTEK 5 (192.168.1.50)."""
+    with database.SessionLocal() as db:
+        return diagnosticar_scanners_rede(db)
+
+
+@router.post("/api/digitalizacao/bandeja/capturar")
+def capturar_arquivos_da_bandeja(
+    dados: CapturarLoteBandejaSchema,
+    authorization: Optional[str] = Header(None),
+    request: Request = None,
+):
+    """
+    Captura oficialmente os arquivos selecionados na Bandeja das Digitalizadoras dentro do SIGAD FCJA,
+    gerando Protocolo NUP, Hash SHA-256, Temporalidade TTD e Dimensões Físicas Reais (cm/mm) diretamente no servidor.
+    """
+    agente = extrair_agente_requisicao(authorization=authorization, papel_fallback="arquivista")
+    exigir_papeis(agente, {"arquivista", "admin"}, "Captura Oficial da Bandeja das Digitalizadoras")
+
+    base_url = str(request.base_url).rstrip("/") if request else "http://localhost:8000"
+    ip = request.client.host if (request and request.client) else "127.0.0.1"
+
+    with database.SessionLocal() as db:
+        try:
+            docs = capturar_lote_bandeja_no_sigad(
+                db=db,
+                item_ids=dados.itemIds,
+                metadados=dados.model_dump(),
+                agrupar_como_composto=bool(dados.agruparComoComposto),
+                usuario_responsavel=agente["nome"],
+                papel_usuario=agente["papel"],
+                base_url=base_url,
+                ip_origem=ip,
+            )
+            return {
+                "sucesso": True,
+                "totalCapturados": len(docs),
+                "documentos": docs,
+            }
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+
+
+@router.get("/api/documentos/{doc_id}/download-dip")
+def baixar_copia_dip_documento_individual(
+    doc_id: str,
+    authorization: Optional[str] = Header(None),
+    request: Request = None,
+):
+    """
+    Gera e baixa sob demanda a Cópia de Difusão (DIP) de um documento individual do acervo
+    com Marca d'Água institucional da FCJA e Faixa Externa de Escala Física Real (cm/mm),
+    mantendo a matriz original 100% intacta.
+    """
+    agente = extrair_agente_requisicao(authorization=authorization, papel_fallback="pesquisador")
+    ip = request.client.host if (request and request.client) else "127.0.0.1"
+
+    with database.SessionLocal() as db:
+        doc = db.query(DocumentoModel).filter(DocumentoModel.id == str(doc_id)).first()
+        if not doc:
+            raise HTTPException(status_code=404, detail="Documento não encontrado no acervo.")
+
+        nivel = (doc.nivel_acesso or "OSTENSIVO").upper()
+        if nivel != "OSTENSIVO" and agente["papel"] not in ("arquivista", "admin"):
+            raise HTTPException(
+                status_code=403,
+                detail="Documento com restrição de acesso (LAI/LGPD). Apenas Arquivistas ou Administradores podem gerar derivada.",
+            )
+
+        caminho_fisico = _resolver_caminho_fisico_documento(db, doc)
+        try:
+            conteudo, media_type, nome_saida = gerar_copia_dip_documento_individual(
+                db=db,
+                doc=doc,
+                caminho_fisico=caminho_fisico,
+                usuario_responsavel=agente["nome"],
+                ip_origem=ip,
+            )
+        except FileNotFoundError as e:
+            raise HTTPException(status_code=404, detail=str(e))
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+
+    nome_ascii = urllib.parse.quote(nome_saida)
+    return Response(
+        content=conteudo,
+        media_type=media_type,
+        headers={
+            "Content-Disposition": f"attachment; filename*=UTF-8''{nome_ascii}",
+        },
+    )

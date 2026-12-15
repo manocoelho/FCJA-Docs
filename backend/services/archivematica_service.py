@@ -11,6 +11,7 @@ from datetime import datetime
 from typing import Any, Dict, List, Optional
 from sqlalchemy.orm import Session
 
+import database
 from models.documento import DocumentoModel
 from models.componente_digital import ComponenteDigitalModel
 from models.dossie import UnidadeArquivamentoModel
@@ -45,6 +46,16 @@ def _serializar_config(cfg: ConfigArchivematicaModel) -> Dict[str, Any]:
         "processingConfig": cfg.processing_config or "automated",
         "autoApprove": bool(cfg.auto_approve),
         "urlAtom": cfg.url_atom or "http://192.168.1.110",
+        "dipMarcaDaguaAtiva": bool(getattr(cfg, "dip_marca_dagua_ativa", 1)),
+        "dipMarcaDaguaTexto": getattr(cfg, "dip_marca_dagua_texto", "") or "ACERVO FCJA — FUNDAÇÃO CASA DE JOSÉ AMÉRICO",
+        "dipMarcaDaguaPosicao": getattr(cfg, "dip_marca_dagua_posicao", "DIAGONAL_CENTRAL") or "DIAGONAL_CENTRAL",
+        "dipMarcaDaguaOpacidade": int(getattr(cfg, "dip_marca_dagua_opacidade", 22) or 22),
+        "dipReguaEscalaAtiva": bool(getattr(cfg, "dip_regua_escala_ativa", 1)),
+        "possuiLogoCustomizada": os.path.isfile(os.path.join(database.PASTA_DADOS, "logo_marca_dagua_fcja.png")),
+        "urlScannerBooktek5": getattr(cfg, "url_scanner_booktek5", "") or "http://192.168.1.50",
+        "fatorCalibracaoOmniscan": getattr(cfg, "fator_calibracao_omniscan", "1.000") or "1.000",
+        "fatorCalibracaoBooktek5": getattr(cfg, "fator_calibracao_booktek5", "1.000") or "1.000",
+        "fatorCalibracaoCzur": getattr(cfg, "fator_calibracao_czur", "1.000") or "1.000",
         "atualizadoPor": cfg.atualizado_por or "sistema",
         "atualizadoEm": cfg.atualizado_em or "",
     }
@@ -77,6 +88,8 @@ def _serializar_sip(sip: PacoteSipModel) -> Dict[str, Any]:
         "tamanhoTotalBytes": sip.tamanho_total_bytes or 0,
         "hashManifestoSha256": sip.hash_manifesto_sha256 or "",
         "caminhoZip": sip.caminho_zip or "",
+        "dipGerado": bool(getattr(sip, "dip_gerado", 0)),
+        "caminhoDipZip": getattr(sip, "caminho_dip_zip", "") or "",
         "documentos": docs_lista,
         "modoTransmissao": sip.modo_transmissao or "API_REST_V2",
         "urlArchivematica": sip.url_archivematica or "",
@@ -159,6 +172,36 @@ def salvar_config_archivematica(
         cfg.auto_approve = 1 if dados["autoApprove"] else 0
     if "urlAtom" in dados and dados["urlAtom"]:
         cfg.url_atom = str(dados["urlAtom"]).strip().rstrip("/")
+
+    if "dipMarcaDaguaAtiva" in dados and dados["dipMarcaDaguaAtiva"] is not None:
+        cfg.dip_marca_dagua_ativa = 1 if dados["dipMarcaDaguaAtiva"] else 0
+    if "dipMarcaDaguaTexto" in dados and dados["dipMarcaDaguaTexto"] is not None:
+        cfg.dip_marca_dagua_texto = str(dados["dipMarcaDaguaTexto"]).strip()
+    if "dipMarcaDaguaPosicao" in dados and dados["dipMarcaDaguaPosicao"]:
+        cfg.dip_marca_dagua_posicao = str(dados["dipMarcaDaguaPosicao"]).strip().upper()
+    if "dipMarcaDaguaOpacidade" in dados and dados["dipMarcaDaguaOpacidade"] is not None:
+        try:
+            op = int(dados["dipMarcaDaguaOpacidade"])
+            cfg.dip_marca_dagua_opacidade = max(5, min(85, op))
+        except (ValueError, TypeError):
+            pass
+    if "dipReguaEscalaAtiva" in dados and dados["dipReguaEscalaAtiva"] is not None:
+        cfg.dip_regua_escala_ativa = 1 if dados["dipReguaEscalaAtiva"] else 0
+
+    if "urlScannerBooktek5" in dados and dados["urlScannerBooktek5"]:
+        cfg.url_scanner_booktek5 = str(dados["urlScannerBooktek5"]).strip().rstrip("/")
+    for chave_json, attr_model in (
+        ("fatorCalibracaoOmniscan", "fator_calibracao_omniscan"),
+        ("fatorCalibracaoBooktek5", "fator_calibracao_booktek5"),
+        ("fatorCalibracaoCzur", "fator_calibracao_czur"),
+    ):
+        if chave_json in dados and dados[chave_json] is not None:
+            try:
+                val_f = float(str(dados[chave_json]).replace(",", "."))
+                if 0.1 <= val_f <= 10.0:
+                    setattr(cfg, attr_model, f"{val_f:.3f}")
+            except (ValueError, TypeError):
+                pass
 
     cfg.atualizado_por = usuario_responsavel
     cfg.atualizado_em = datetime.now().strftime("%Y-%m-%d %H:%M:%S")

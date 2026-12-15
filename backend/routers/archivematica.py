@@ -1,7 +1,7 @@
 import os
 from typing import List, Optional
-from fastapi import APIRouter, Header, HTTPException, Request
-from fastapi.responses import FileResponse
+from fastapi import APIRouter, File, Header, HTTPException, Query, Request, UploadFile
+from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel
 
 import database
@@ -12,10 +12,18 @@ from services.archivematica_service import (
     descobrir_transfer_source_storage_service,
     inspecionar_arquivos_pacote_sip,
     listar_pacotes_sip,
+    obter_config_archivematica,
     obter_config_archivematica_dict,
     salvar_config_archivematica,
     sincronizar_status_sip,
     testar_conexao_archivematica,
+)
+from services.dip_marca_dagua_service import (
+    construir_pacote_dip_carimbado_zip,
+    gerar_previa_visual_dip,
+    listar_dips_storage_service_e_locais,
+    remover_logo_marca_dagua,
+    salvar_logo_marca_dagua,
 )
 from services.fpr_archivematica_service import REGRAS_FPR_ARCHIVEMATICA
 
@@ -35,6 +43,15 @@ class ConfigArchivematicaSchema(BaseModel):
     processingConfig: Optional[str] = None
     autoApprove: Optional[bool] = True
     urlAtom: Optional[str] = None
+    dipMarcaDaguaAtiva: Optional[bool] = None
+    dipMarcaDaguaTexto: Optional[str] = None
+    dipMarcaDaguaPosicao: Optional[str] = None
+    dipMarcaDaguaOpacidade: Optional[int] = None
+    dipReguaEscalaAtiva: Optional[bool] = None
+    urlScannerBooktek5: Optional[str] = None
+    fatorCalibracaoOmniscan: Optional[str] = None
+    fatorCalibracaoBooktek5: Optional[str] = None
+    fatorCalibracaoCzur: Optional[str] = None
 
 
 class CriarPacoteSipSchema(BaseModel):
@@ -208,4 +225,137 @@ def baixar_pacote_sip_zip(sip_id: int):
         path=caminho_zip,
         media_type="application/zip",
         filename=f"{codigo_sip}.zip",
+    )
+
+
+@router.get("/api/archivematica/dips")
+def obter_pacotes_dip_difusao():
+    """Lista pacotes DIP disponíveis no Storage Service (:8000) e pacotes SIP/AIP locais aptos a gerar DIP com Marca d'Água."""
+    with database.SessionLocal() as db:
+        return listar_dips_storage_service_e_locais(db)
+
+
+@router.get("/api/archivematica/dip/previa")
+def obter_previa_marca_dagua_dip(
+    opacidade: Optional[int] = Query(None),
+    posicao: Optional[str] = Query(None),
+    texto: Optional[str] = Query(None),
+    reguaAtiva: Optional[bool] = Query(None),
+    marcaAtiva: Optional[bool] = Query(None),
+):
+    """Renderiza ao vivo uma pré-visualização JPEG A4 com Marca d'Água FCJA e Régua Gráfica Digital Externa."""
+    with database.SessionLocal() as db:
+        cfg = obter_config_archivematica(db)
+        img_bytes = gerar_previa_visual_dip(
+            cfg=cfg,
+            opacidade=opacidade,
+            posicao=posicao,
+            texto=texto,
+            regua_ativa=reguaAtiva,
+            marca_ativa=marcaAtiva,
+        )
+    return Response(
+        content=img_bytes,
+        media_type="image/jpeg",
+        headers={"Cache-Control": "no-store, max-age=0"},
+    )
+
+
+@router.post("/api/archivematica/dip/logo")
+async def upload_logo_marca_dagua_fcja(
+    file: UploadFile = File(...),
+    authorization: Optional[str] = Header(None),
+):
+    """Faz upload de um logotipo/brasão PNG customizado (com transparência) para a Marca d'Água institucional da FCJA."""
+    agente = extrair_agente_requisicao(authorization=authorization, papel_fallback="arquivista")
+    exigir_papeis(agente, {"arquivista", "admin"}, "Upload de Logotipo da Marca d'Água DIP")
+    conteudo = await file.read()
+    if not conteudo:
+        raise HTTPException(status_code=400, detail="Arquivo de imagem vazio.")
+    try:
+        res = salvar_logo_marca_dagua(conteudo)
+        return {
+            "mensagem": "Brasão/Logotipo institucional da Marca d'Água FCJA atualizado com sucesso.",
+            **res,
+        }
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Imagem inválida para logotipo PNG: {e}")
+
+
+@router.delete("/api/archivematica/dip/logo")
+def restaurar_logo_padrao_marca_dagua_fcja(
+    authorization: Optional[str] = Header(None),
+):
+    """Remove o logotipo PNG customizado e restaura o brasão vetorial padrão da FCJA."""
+    agente = extrair_agente_requisicao(authorization=authorization, papel_fallback="arquivista")
+    exigir_papeis(agente, {"arquivista", "admin"}, "Restauração do Brasão Padrão da Marca d'Água DIP")
+    removido = remover_logo_marca_dagua()
+    return {
+        "sucesso": True,
+        "removido": removido,
+        "mensagem": "Brasão institucional padrão da FCJA restaurado.",
+    }
+
+
+@router.post("/api/archivematica/sips/{sip_id}/gerar-dip")
+def gerar_pacote_dip_marca_dagua(
+    sip_id: int,
+    authorization: Optional[str] = Header(None),
+    request: Request = None,
+):
+    """Gera o pacote DIP (.zip) com Marca d'Água FCJA e Faixa Técnica de Escala Real (cm/mm) sem alterar o SIP/AIP original."""
+    agente = extrair_agente_requisicao(authorization=authorization, papel_fallback="arquivista")
+    exigir_papeis(agente, {"arquivista", "admin"}, "Geração de Pacote DIP com Marca d'Água FCJA")
+    ip = request.client.host if (request and request.client) else "127.0.0.1"
+
+    with database.SessionLocal() as db:
+        try:
+            caminho_zip = construir_pacote_dip_carimbado_zip(
+                db=db,
+                sip_id=sip_id,
+                usuario_responsavel=agente["nome"],
+                ip_origem=ip,
+            )
+            nome_zip = os.path.basename(caminho_zip)
+            return {
+                "sucesso": True,
+                "arquivoDip": nome_zip,
+                "tamanhoBytes": os.path.getsize(caminho_zip) if os.path.isfile(caminho_zip) else 0,
+                "downloadUrl": f"/api/archivematica/sips/{sip_id}/download-dip",
+                "mensagem": f"Pacote DIP '{nome_zip}' gerado com Marca d'Água FCJA e Escala Gráfica Digital Calibrada!",
+            }
+        except ValueError as e:
+            raise HTTPException(status_code=404, detail=str(e))
+
+
+@router.get("/api/archivematica/sips/{sip_id}/download-dip")
+def baixar_pacote_dip_carimbado(
+    sip_id: int,
+    regenerar: bool = Query(False),
+    authorization: Optional[str] = Header(None),
+    request: Request = None,
+):
+    """Faz download do pacote DIP (.zip) carimbado com Marca d'Água FCJA e Escala Digital (gera sob demanda se ainda não existir)."""
+    agente = extrair_agente_requisicao(authorization=authorization, papel_fallback="pesquisador")
+    ip = request.client.host if (request and request.client) else "127.0.0.1"
+
+    with database.SessionLocal() as db:
+        sip = db.query(PacoteSipModel).filter(PacoteSipModel.id == sip_id).first()
+        if not sip:
+            raise HTTPException(status_code=404, detail="Pacote SIP/AIP não encontrado.")
+
+        caminho_dip = getattr(sip, "caminho_dip_zip", "") or ""
+        if regenerar or not caminho_dip or not os.path.isfile(caminho_dip):
+            caminho_dip = construir_pacote_dip_carimbado_zip(
+                db=db,
+                sip_id=sip_id,
+                usuario_responsavel=agente["nome"],
+                ip_origem=ip,
+            )
+        nome_arquivo = os.path.basename(caminho_dip)
+
+    return FileResponse(
+        path=caminho_dip,
+        media_type="application/zip",
+        filename=nome_arquivo,
     )

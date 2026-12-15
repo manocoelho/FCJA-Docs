@@ -55,6 +55,13 @@ COLUNAS_NOVAS_DOCUMENTOS = [
     ("eh_copia_truncada", "INTEGER DEFAULT 0"),
     ("documento_original_id", "VARCHAR(50) DEFAULT ''"),
     ("motivo_tarjamento", "VARCHAR(500) DEFAULT ''"),
+    ("origem_captura", "VARCHAR(60) DEFAULT 'UPLOAD_WEB'"),
+    ("resolucao_dpi", "INTEGER DEFAULT 0"),
+    ("largura_px", "INTEGER DEFAULT 0"),
+    ("altura_px", "INTEGER DEFAULT 0"),
+    ("largura_cm", "VARCHAR(20) DEFAULT ''"),
+    ("altura_cm", "VARCHAR(20) DEFAULT ''"),
+    ("dimensoes_fisicas", "VARCHAR(160) DEFAULT ''"),
 ]
 
 COLUNAS_NOVAS_COMPONENTES_DIGITAIS = [
@@ -75,6 +82,15 @@ COLUNAS_NOVAS_CONFIG_ARCHIVEMATICA = [
     ("usuario_storage_service", "VARCHAR(100) DEFAULT 'fcja_sigad'"),
     ("api_key_storage_service", "VARCHAR(255) DEFAULT ''"),
     ("caminho_relativo_transfer", "VARCHAR(255) DEFAULT '/'"),
+    ("dip_marca_dagua_ativa", "INTEGER DEFAULT 1"),
+    ("dip_marca_dagua_texto", "VARCHAR(255) DEFAULT 'ACERVO FUNDAÇÃO CASA DE JOSÉ AMÉRICO (FCJA)'"),
+    ("dip_marca_dagua_posicao", "VARCHAR(40) DEFAULT 'DIAGONAL_CENTRAL'"),
+    ("dip_marca_dagua_opacidade", "INTEGER DEFAULT 22"),
+    ("dip_regua_escala_ativa", "INTEGER DEFAULT 1"),
+    ("url_scanner_booktek5", "VARCHAR(255) DEFAULT 'http://192.168.1.50'"),
+    ("fator_calibracao_omniscan", "VARCHAR(20) DEFAULT '1.000'"),
+    ("fator_calibracao_booktek5", "VARCHAR(20) DEFAULT '1.000'"),
+    ("fator_calibracao_czur", "VARCHAR(20) DEFAULT '1.000'"),
 ]
 
 COLUNAS_NOVAS_PACOTES_SIP = [
@@ -85,6 +101,8 @@ COLUNAS_NOVAS_PACOTES_SIP = [
     ("status_storage", "VARCHAR(50) DEFAULT 'AGUARDANDO'"),
     ("microservice_atual", "VARCHAR(255) DEFAULT ''"),
     ("caminho_aip_storage", "VARCHAR(500) DEFAULT ''"),
+    ("dip_gerado", "INTEGER DEFAULT 0"),
+    ("caminho_dip_zip", "VARCHAR(500) DEFAULT ''"),
 ]
 
 

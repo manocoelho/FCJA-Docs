@@ -10,12 +10,16 @@ import {
   criarPacoteSip,
   sincronizarPacoteSip,
   inspecionarArquivosPacoteSip,
+  buscarPacotesDipDifusao,
+  gerarPacoteDipMarcaDagua,
+  urlDownloadPacoteDip,
   type ConfigArchivematica,
   type DiagnosticoArchivematica,
   type PacoteSipItem,
   type ResumoPacotesSip,
   type RegraFprItem,
   type InspecaoArquivosSip,
+  type RespostaListagemDips,
 } from "@/lib/archivematica-api";
 import { buscarDossies, type DossieItem } from "@/lib/pcd-dossie-api";
 
@@ -32,6 +36,8 @@ export function useArchivematicaSigad(onAcervoAlterado?: (() => void) | undefine
   const [regrasFpr, setRegrasFpr] = useState<RegraFprItem[]>([]);
   const [dossies, setDossies] = useState<DossieItem[]>([]);
   const [inspecaoAtiva, setInspecaoAtiva] = useState<InspecaoArquivosSip | null>(null);
+  const [dadosDips, setDadosDips] = useState<RespostaListagemDips | null>(null);
+  const [gerandoDipId, setGerandoDipId] = useState<number | null>(null);
   const [carregando, setCarregando] = useState(false);
   const [gerandoSip, setGerandoSip] = useState(false);
   const [testandoConexao, setTestandoConexao] = useState(false);
@@ -40,16 +46,18 @@ export function useArchivematicaSigad(onAcervoAlterado?: (() => void) | undefine
   const recarregarTudo = useCallback(async () => {
     setCarregando(true);
     try {
-      const [cfg, respSips, listaDossies, respFpr] = await Promise.all([
+      const [cfg, respSips, listaDossies, respFpr, respDips] = await Promise.all([
         buscarConfigArchivematica(),
         buscarPacotesSip(),
         buscarDossies().catch(() => []),
         buscarRegrasFprArchivematica().catch(() => ({ regras: [] })),
+        buscarPacotesDipDifusao().catch(() => null),
       ]);
       setConfig(cfg);
       setPacotesSip(respSips.pacotes);
       setResumoSip(respSips.resumo);
       setDossies(listaDossies);
+      if (respDips) setDadosDips(respDips);
       if (respFpr && Array.isArray(respFpr.regras)) {
         setRegrasFpr(respFpr.regras);
       }
@@ -189,6 +197,23 @@ export function useArchivematicaSigad(onAcervoAlterado?: (() => void) | undefine
     setInspecaoAtiva(null);
   }
 
+  async function construirEBaixarPacoteDip(sipId: number) {
+    setGerandoDipId(sipId);
+    try {
+      const resp = await gerarPacoteDipMarcaDagua(sipId);
+      toast.success(resp.mensagem);
+      await recarregarTudo();
+      window.open(urlDownloadPacoteDip(sipId, false), "_blank");
+      return resp;
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : "Erro ao gerar pacote DIP.";
+      toast.error(msg);
+      return null;
+    } finally {
+      setGerandoDipId(null);
+    }
+  }
+
   return {
     config,
     diagnostico,
@@ -197,6 +222,8 @@ export function useArchivematicaSigad(onAcervoAlterado?: (() => void) | undefine
     regrasFpr,
     dossies,
     inspecaoAtiva,
+    dadosDips,
+    gerandoDipId,
     carregando,
     gerandoSip,
     testandoConexao,
@@ -209,5 +236,6 @@ export function useArchivematicaSigad(onAcervoAlterado?: (() => void) | undefine
     avancarOuSincronizarSip,
     abrirInspecaoSip,
     fecharInspecaoSip,
+    construirEBaixarPacoteDip,
   };
 }

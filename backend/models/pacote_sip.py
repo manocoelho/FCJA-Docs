@@ -43,6 +43,8 @@ class PacoteSipModel(Base):
     hash_manifesto_sha256 = Column(String(64), default="")
     caminho_zip = Column(String(500), default="")
     documentos_json = Column(Text, default="[]")
+    dip_gerado = Column(Integer, default=0)
+    caminho_dip_zip = Column(String(500), default="")
 
     # Metadados de Transmissão e Integração REST API
     modo_transmissao = Column(String(50), default="API_REST_V2")
@@ -86,5 +88,19 @@ class ConfigArchivematicaModel(Base):
     processing_config = Column(String(100), default="automated")
     auto_approve = Column(Integer, default=1)
     url_atom = Column(String(255), default="http://192.168.1.110")
+
+    # 5. Pós-Processamento de Pacotes DIP (Marca d'Água FCJA & Escala Digital) e Calibração das Digitalizadoras
+    dip_marca_dagua_ativa = Column(Integer, default=1)
+    dip_marca_dagua_texto = Column(
+        String(255), default="ACERVO FUNDAÇÃO CASA DE JOSÉ AMÉRICO (FCJA)"
+    )
+    dip_marca_dagua_posicao = Column(String(40), default="DIAGONAL_CENTRAL")
+    dip_marca_dagua_opacidade = Column(Integer, default=22)
+    dip_regua_escala_ativa = Column(Integer, default=1)
+    url_scanner_booktek5 = Column(String(255), default="http://192.168.1.50")
+    fator_calibracao_omniscan = Column(String(20), default="1.000")
+    fator_calibracao_booktek5 = Column(String(20), default="1.000")
+    fator_calibracao_czur = Column(String(20), default="1.000")
+
     atualizado_por = Column(String(100), default="sistema")
     atualizado_em = Column(String(35), default="")

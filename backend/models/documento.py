@@ -83,3 +83,12 @@ class DocumentoModel(Base):
     # Interoperabilidade OAIS / RDC-Arq — Pacote SIP e AIP no Archivematica (Fase 4)
     pacote_sip_id = Column(String(80), index=True, default="")
     aip_uuid_archivematica = Column(String(100), default="")
+
+    # Metrologia Óptica e Origem de Digitalização (OmniScan 12, BookTEK 5, CZUR)
+    origem_captura = Column(String(60), default="UPLOAD_WEB")
+    resolucao_dpi = Column(Integer, default=0)
+    largura_px = Column(Integer, default=0)
+    altura_px = Column(Integer, default=0)
+    largura_cm = Column(String(20), default="")
+    altura_cm = Column(String(20), default="")
+    dimensoes_fisicas = Column(String(160), default="")

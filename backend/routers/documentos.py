@@ -48,6 +48,7 @@ from services.fixidade_service import (
     identificar_formato_e_genero,
     verificar_fixidade_arquivo,
 )
+from services.metrologia_optica_service import calcular_dimensoes_fisicas_arquivo
 from services.protocolo_service import gerar_numero_protocolo
 from services.auditoria_service import registrar_evento
 from services.eliminacao_service import executar_eliminacao_controlada
@@ -171,6 +172,14 @@ def listar_documentos(request: Request = None):
                 "ehCopiaTruncada": bool(getattr(doc, "eh_copia_truncada", 0)),
                 "documentoOriginalId": getattr(doc, "documento_original_id", "") or "",
                 "motivoTarjamento": getattr(doc, "motivo_tarjamento", "") or "",
+                # Metrologia Óptica e Origem da Digitalização
+                "origemCaptura": getattr(doc, "origem_captura", "UPLOAD_WEB") or "UPLOAD_WEB",
+                "resolucaoDpi": int(getattr(doc, "resolucao_dpi", 0) or 0),
+                "larguraPx": int(getattr(doc, "largura_px", 0) or 0),
+                "alturaPx": int(getattr(doc, "altura_px", 0) or 0),
+                "larguraCm": getattr(doc, "largura_cm", "") or "",
+                "alturaCm": getattr(doc, "altura_cm", "") or "",
+                "dimensoesFisicas": getattr(doc, "dimensoes_fisicas", "") or "",
             })
 
     return documentos_formatados
@@ -198,6 +207,7 @@ def upload_documento(
     meio: str = Form("DIGITAL"),
     nivel_acesso: str = Form("OSTENSIVO"),
     hipotese_legal: str = Form(""),
+    origem_captura: str = Form("UPLOAD_WEB"),
     usuario_responsavel: str = Form("sistema"),
     papel_usuario: str = Form(""),
     authorization: Optional[str] = Header(None),
@@ -225,6 +235,7 @@ def upload_documento(
     tamanho_bytes = os.path.getsize(caminho_fisico)
     hash_sha256 = calcular_hash_sha256(caminho_fisico)
     formato_mime, genero_doc = identificar_formato_e_genero(caminho_fisico, ext)
+    metro = calcular_dimensoes_fisicas_arquivo(caminho_fisico, ext=ext)
 
     doc_id = str(uuid.uuid4())
     agora = datetime.now()
@@ -301,6 +312,13 @@ def upload_documento(
             fixidade_verificada=1,
             ultima_verificacao_fixidade=data_hora_str,
             usuario_captura=responsavel_efetivo,
+            origem_captura=(origem_captura or "UPLOAD_WEB").strip(),
+            resolucao_dpi=int(metro.get("resolucaoDpi") or 0),
+            largura_px=int(metro.get("larguraPx") or 0),
+            altura_px=int(metro.get("alturaPx") or 0),
+            largura_cm=str(metro.get("larguraCm") or ""),
+            altura_cm=str(metro.get("alturaCm") or ""),
+            dimensoes_fisicas=str(metro.get("dimensoesFisicasTexto") or ""),
         )
         db.add(novo_doc)
 
@@ -387,6 +405,13 @@ def upload_documento(
         "hipoteseLegal": hipotese_legal or "",
         "fixidadeVerificada": True,
         "ultimaVerificacaoFixidade": data_hora_str,
+        "origemCaptura": (origem_captura or "UPLOAD_WEB").strip(),
+        "resolucaoDpi": int(metro.get("resolucaoDpi") or 0),
+        "larguraPx": int(metro.get("larguraPx") or 0),
+        "alturaPx": int(metro.get("alturaPx") or 0),
+        "larguraCm": str(metro.get("larguraCm") or ""),
+        "alturaCm": str(metro.get("alturaCm") or ""),
+        "dimensoesFisicas": str(metro.get("dimensoesFisicasTexto") or ""),
     }
 
 

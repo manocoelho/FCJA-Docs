@@ -18,6 +18,7 @@ import {
   Server,
   ShieldCheck,
   Sparkles,
+  Stamp,
   X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -36,6 +37,7 @@ import { formatarTamanho } from "@/lib/formatters";
 import { podeExecutarAcaoArquivistica } from "@/lib/auth";
 import { urlDownloadPacoteSip } from "@/lib/archivematica-api";
 import { useArchivematicaSigad } from "@/hooks/useArchivematicaSigad";
+import { AbaDifusaoDipMarcaDagua } from "@/components/ged/AbaDifusaoDipMarcaDagua";
 import {
   ModalConfirmacaoAcaoSigad,
   useConfirmacaoSigad,
@@ -60,6 +62,8 @@ export function TelaArchivematicaSigad({
     regrasFpr,
     dossies,
     inspecaoAtiva,
+    dadosDips,
+    gerandoDipId,
     carregando,
     gerandoSip,
     testandoConexao,
@@ -72,11 +76,14 @@ export function TelaArchivematicaSigad({
     avancarOuSincronizarSip,
     abrirInspecaoSip,
     fecharInspecaoSip,
+    construirEBaixarPacoteDip,
   } = useArchivematicaSigad(onAcervoAlterado);
 
   const temPermissaoArquivista = podeExecutarAcaoArquivistica(usuarioPapel ?? null);
 
-  const [subAba, setSubAba] = useState<"construtor" | "pacotes" | "fpr" | "config">("construtor");
+  const [subAba, setSubAba] = useState<"construtor" | "pacotes" | "fpr" | "config" | "dip">(
+    "construtor"
+  );
   const {
     confirmacaoAtiva,
     processandoConfirmacao,
@@ -403,6 +410,14 @@ export function TelaArchivematicaSigad({
         >
           <CloudCog className="h-4 w-4" />
           4. Configuração Archivematica (:80) & Storage Service (:8000)
+        </Button>
+        <Button
+          variant={subAba === "dip" ? "default" : "outline"}
+          onClick={() => setSubAba("dip")}
+          className="gap-2"
+        >
+          <Stamp className="h-4 w-4" />
+          5. Difusão DIP, Marca d&apos;Água FCJA & Escala Física
         </Button>
       </div>
 
@@ -820,8 +835,23 @@ export function TelaArchivematicaSigad({
                         className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
                       >
                         <Download className="h-3.5 w-3.5 text-blue-600" />
-                        Baixar Pacote (.zip)
+                        Baixar SIP (.zip)
                       </a>
+
+                      {temPermissaoArquivista && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={gerandoDipId === sip.id}
+                          onClick={() => construirEBaixarPacoteDip(sip.id)}
+                          className="gap-1.5 text-xs border-indigo-200 bg-indigo-50/70 text-indigo-900 hover:bg-indigo-100"
+                        >
+                          <Stamp className="h-3.5 w-3.5 text-indigo-700" />
+                          {gerandoDipId === sip.id
+                            ? "Estampando DIP..."
+                            : "Baixar DIP c/ Marca d'Água"}
+                        </Button>
+                      )}
 
                       {temPermissaoArquivista && sip.statusSip !== "ARMAZENADO_AIP" && (
                         <>
@@ -1274,6 +1304,20 @@ export function TelaArchivematicaSigad({
             </div>
           </div>
         </div>
+      )}
+
+      {/* SUB-ABA 5: DIFUSÃO DIP, MARCA D'ÁGUA INSTITUCIONAL FCJA & ESCALA GRÁFICA REAL */}
+      {subAba === "dip" && (
+        <AbaDifusaoDipMarcaDagua
+          config={config}
+          pacotesSip={pacotesSip}
+          dadosDips={dadosDips}
+          temPermissaoArquivista={temPermissaoArquivista}
+          gerandoDipId={gerandoDipId}
+          onSalvarConfig={salvarConfiguracao}
+          onGerarEBaixarDip={construirEBaixarPacoteDip}
+          onRecarregar={recarregarTudo}
+        />
       )}
 
       <ModalConfirmacaoAcaoSigad

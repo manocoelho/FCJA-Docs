@@ -110,6 +110,14 @@ export type Doc = {
   ehCopiaTruncada?: boolean | undefined;
   documentoOriginalId?: string | undefined;
   motivoTarjamento?: string | undefined;
+  // Digitalizadoras Unificadas & Metrologia Óptica 1:1 (Tamanho Físico Real sem régua física)
+  origemCaptura?: string | undefined;
+  resolucaoDpi?: number | undefined;
+  larguraPx?: number | undefined;
+  alturaPx?: number | undefined;
+  larguraCm?: string | undefined;
+  alturaCm?: string | undefined;
+  dimensoesFisicas?: string | undefined;
 };
 
 export const SUPORTES_FISICOS_OPCOES = [

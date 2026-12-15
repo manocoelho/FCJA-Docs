@@ -17,6 +17,16 @@ export interface ConfigArchivematica {
   processingConfig: string;
   autoApprove: boolean;
   urlAtom: string;
+  dipMarcaDaguaAtiva?: boolean;
+  dipMarcaDaguaTexto?: string;
+  dipMarcaDaguaPosicao?: "DIAGONAL_CENTRAL" | "RODAPE_DIREITO" | "MOSAICO" | string;
+  dipMarcaDaguaOpacidade?: number;
+  dipReguaEscalaAtiva?: boolean;
+  possuiLogoCustomizada?: boolean;
+  urlScannerBooktek5?: string;
+  fatorCalibracaoOmniscan?: string;
+  fatorCalibracaoBooktek5?: string;
+  fatorCalibracaoCzur?: string;
   atualizadoPor: string;
   atualizadoEm: string;
 }
@@ -94,6 +104,8 @@ export interface PacoteSipItem {
   tamanhoTotalBytes: number;
   hashManifestoSha256: string;
   caminhoZip: string;
+  dipGerado?: boolean;
+  caminhoDipZip?: string;
   documentos: DocResumoSip[];
   modoTransmissao: string;
   urlArchivematica: string;
@@ -264,4 +276,111 @@ export async function inspecionarArquivosPacoteSip(sipId: number): Promise<Inspe
 
 export function urlDownloadPacoteSip(sipId: number): string {
   return `${API_BASE_URL}/api/archivematica/sips/${sipId}/download`;
+}
+
+export interface DipRemotoStorageService {
+  uuid: string;
+  currentPath: string;
+  size: number;
+  status: string;
+}
+
+export interface RespostaListagemDips {
+  storageServiceConsultado: string;
+  storageServiceOnline: boolean;
+  dipsRemotosStorageService: DipRemotoStorageService[];
+  pacotesSigadParaDip: Array<{
+    sipId: number;
+    codigoSip: string;
+    titulo: string;
+    statusSip: string;
+    aipUuid: string;
+    quantidadeDocumentos: number;
+    dipGerado: boolean;
+    criadoEm: string;
+  }>;
+  possuiLogoCustomizada: boolean;
+}
+
+export async function buscarPacotesDipDifusao(): Promise<RespostaListagemDips> {
+  const res = await fetch(`${API_BASE_URL}/api/archivematica/dips`, {
+    headers: obterHeadersAuth(),
+  });
+  if (!res.ok) throw new Error("Falha ao consultar pacotes DIP de difusão.");
+  return res.json();
+}
+
+export function urlPreviaVisualDip(params: {
+  opacidade: number;
+  posicao: string;
+  texto: string;
+  reguaAtiva: boolean;
+  marcaAtiva: boolean;
+  cacheBust?: number;
+}): string {
+  const q = new URLSearchParams({
+    opacidade: String(params.opacidade),
+    posicao: params.posicao,
+    texto: params.texto,
+    reguaAtiva: String(params.reguaAtiva),
+    marcaAtiva: String(params.marcaAtiva),
+    t: String(params.cacheBust ?? 0),
+  });
+  return `${API_BASE_URL}/api/archivematica/dip/previa?${q.toString()}`;
+}
+
+export async function enviarLogoMarcaDaguaDip(
+  file: File
+): Promise<{ mensagem: string; sucesso: boolean; larguraPx: number; alturaPx: number }> {
+  const fd = new FormData();
+  fd.append("file", file);
+  const res = await fetch(`${API_BASE_URL}/api/archivematica/dip/logo`, {
+    method: "POST",
+    headers: obterHeadersAuth(),
+    body: fd,
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || "Falha ao enviar logotipo PNG da marca d'água.");
+  }
+  return res.json();
+}
+
+export async function restaurarLogoPadraoMarcaDaguaDip(): Promise<{
+  sucesso: boolean;
+  mensagem: string;
+}> {
+  const res = await fetch(`${API_BASE_URL}/api/archivematica/dip/logo`, {
+    method: "DELETE",
+    headers: obterHeadersAuth(),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || "Falha ao restaurar brasão padrão da FCJA.");
+  }
+  return res.json();
+}
+
+export async function gerarPacoteDipMarcaDagua(sipId: number): Promise<{
+  sucesso: boolean;
+  arquivoDip: string;
+  tamanhoBytes: number;
+  downloadUrl: string;
+  mensagem: string;
+}> {
+  const res = await fetch(`${API_BASE_URL}/api/archivematica/sips/${sipId}/gerar-dip`, {
+    method: "POST",
+    headers: obterHeadersAuth(),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || "Falha ao gerar pacote DIP com marca d'água.");
+  }
+  return res.json();
+}
+
+export function urlDownloadPacoteDip(sipId: number, regenerar = false): string {
+  return `${API_BASE_URL}/api/archivematica/sips/${sipId}/download-dip${
+    regenerar ? "?regenerar=true" : ""
+  }`;
 }

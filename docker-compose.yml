@@ -53,6 +53,8 @@ services:
       FCJA_DB_USER: ${FCJA_DB_USER:-fcja_user}
       FCJA_DB_PASS: ${FCJA_DB_PASS:-fcja_senha_segura_2026}
       FCJA_PASTA_DADOS: /var/lib/fcja_dados
+      FCJA_SCANNERS_INBOX_DIR: /var/lib/fcja_dados/entrada_scanners
+      FCJA_BOOKTEK5_URL: ${FCJA_BOOKTEK5_URL:-http://192.168.1.50}
       FCJA_ARCHIVEMATICA_URL: ${FCJA_ARCHIVEMATICA_URL:-http://192.168.1.132}
       FCJA_STORAGE_SERVICE_URL: ${FCJA_STORAGE_SERVICE_URL:-http://192.168.1.132:8000}
       FCJA_ATOM_URL: ${FCJA_ATOM_URL:-http://192.168.1.110}

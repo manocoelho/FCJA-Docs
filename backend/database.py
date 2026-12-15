@@ -4,11 +4,18 @@ import time
 from sqlalchemy import create_engine
 from sqlalchemy.orm import declarative_base, sessionmaker
 
-# 1. DEFINIÇÃO DINÂMICA DA PASTA DE DADOS
+# 1. DEFINIÇÃO DINÂMICA DA PASTA DE DADOS E BANDEJA DAS DIGITALIZADORAS
 DEFAULT_DATA_DIR = "C:/FCJA_Dados" if platform.system() == "Windows" else "/var/lib/fcja_dados"
 PASTA_DADOS = os.getenv("FCJA_PASTA_DADOS", DEFAULT_DATA_DIR)
 PASTA_ARQUIVOS = os.path.join(PASTA_DADOS, "arquivos")
+PASTA_ENTRADA_SCANNERS = os.getenv(
+    "FCJA_SCANNERS_INBOX_DIR", os.path.join(PASTA_DADOS, "entrada_scanners")
+)
+PASTA_DIPS_PROCESSADOS = os.path.join(PASTA_DADOS, "dips_marca_dagua")
 os.makedirs(PASTA_ARQUIVOS, exist_ok=True)
+os.makedirs(PASTA_DIPS_PROCESSADOS, exist_ok=True)
+for _sub_scanner in ("omniscan", "booktek5", "czur", "geral"):
+    os.makedirs(os.path.join(PASTA_ENTRADA_SCANNERS, _sub_scanner), exist_ok=True)
 
 # 2. CONFIGURAÇÃO DA CONEXÃO COM O BANCO DE DADOS (MySQL com fallback para SQLite)
 DB_USER = os.getenv("FCJA_DB_USER", "fcja_user")

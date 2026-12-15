@@ -15,6 +15,7 @@ import {
   Lock,
   PencilLine,
   Plus,
+  ScanLine,
   Search,
   ShieldCheck,
   SlidersHorizontal,
@@ -49,6 +50,11 @@ import {
   useConfirmacaoSigad,
 } from "@/components/ged/ModalConfirmacaoAcaoSigad";
 import { ModalCapturaFisicoHibrido } from "@/components/ged/ModalCapturaFisicoHibrido";
+import { BandejaDigitalizadoras } from "@/components/ged/BandejaDigitalizadoras";
+import {
+  capturarLoteBandejaNoSigad,
+  type ItemBandejaScanner,
+} from "@/lib/digitalizacao-api";
 import { adicionarComponenteDigital } from "@/lib/sigad-api";
 import {
   NUCLEOS,
@@ -81,9 +87,12 @@ const EXT_POR_SUFIXO: Record<string, "pdf" | "xlsx" | "docx" | "tiff"> = {
   doc: "docx",
   tiff: "tiff",
   tif: "tiff",
+  jpg: "tiff",
+  jpeg: "tiff",
+  png: "tiff",
 };
 
-const TAMANHO_MAX = 25 * 1024 * 1024;
+const TAMANHO_MAX = 250 * 1024 * 1024;
 const ANO_MIN = 2022;
 const ANO_MAX = 2027;
 
@@ -221,6 +230,14 @@ export function TelaUpload({
   const [modalFiltrosUpload, setModalFiltrosUpload] = useState(false);
   const [modalFisicoHibrido, setModalFisicoHibrido] = useState(false);
   const [agruparComoDocumentoComposto, setAgruparComoDocumentoComposto] = useState(false);
+
+  // Estados da Bandeja Unificada das Digitalizadoras (OmniScan 12, BookTEK 5, CZUR)
+  const [idsBandejaSel, setIdsBandejaSel] = useState<string[]>([]);
+  const [nomesBandeja, setNomesBandeja] = useState<Record<string, string>>({});
+  const [agruparBandejaComposto, setAgruparBandejaComposto] = useState(false);
+  const [itensBandejaAtuais, setItensBandejaAtuais] = useState<ItemBandejaScanner[]>([]);
+  const [capturandoBandeja, setCapturandoBandeja] = useState(false);
+  const [sinalRecarregarBandeja, setSinalRecarregarBandeja] = useState(0);
   const {
     confirmacaoAtiva,
     processandoConfirmacao,
@@ -282,11 +299,11 @@ export function TelaUpload({
     for (const file of Array.from(lista)) {
       const sufixo = file.name.split(".").pop()?.toLowerCase() ?? "";
       if (!EXT_POR_SUFIXO[sufixo]) {
-        novosErros.push(`${file.name}: formato não aceito (use PDF, DOCX, XLSX, CSV ou TIFF).`);
+        novosErros.push(`${file.name}: formato não aceito (use PDF, DOCX, XLSX, CSV, TIFF, JPG ou PNG).`);
         continue;
       }
       if (file.size > TAMANHO_MAX) {
-        novosErros.push(`${file.name}: ${formatarTamanho(file.size)} excede o limite de 25 MB.`);
+        novosErros.push(`${file.name}: ${formatarTamanho(file.size)} excede o limite de 250 MB.`);
         continue;
       }
       if (file.size === 0) {
@@ -395,6 +412,79 @@ export function TelaUpload({
         } · ${alvos[0]?.nivelAcesso || cadNivelAcesso}`,
       ],
       onConfirmar: cadastrarPendentes,
+    });
+  }
+
+  async function executarCapturaDaBandeja() {
+    if (idsBandejaSel.length === 0) return;
+    setCapturandoBandeja(true);
+    try {
+      const resp = await capturarLoteBandejaNoSigad({
+        itemIds: idsBandejaSel,
+        agruparComoComposto: agruparBandejaComposto && idsBandejaSel.length >= 2,
+        nucleo: cadNucleo,
+        sigla: cadSigla,
+        ano: anoCapturaSelecionado,
+        categoria: cadTipo,
+        tipoAtividade: cadTipoAtividade,
+        codigoClassificacao: cadCodigo,
+        descricaoCodigo: cadDescricao,
+        descricao: cadDescricaoContextual,
+        autor: cadAutor,
+        statusDocumento: cadStatusDoc,
+        nivelAcesso: cadNivelAcesso,
+        hipoteseLegal: cadNivelAcesso !== "OSTENSIVO" ? cadHipoteseLegal : "",
+        dossieId: cadDossieId !== null ? String(cadDossieId) : "",
+        nomesCustomizados: nomesBandeja,
+      });
+      onDocsUploaded(resp.documentos);
+      toast.success(
+        `${resp.totalCapturados} documento(s) capturado(s) diretamente da Bandeja das Digitalizadoras!`,
+        {
+          description:
+            "Protocolo NUP, Hash SHA-256 e Dimensões Físicas Reais (cm/mm) registrados no SIGAD.",
+        }
+      );
+      setIdsBandejaSel([]);
+      setAgruparBandejaComposto(false);
+      setSinalRecarregarBandeja((s) => s + 1);
+    } catch (e: unknown) {
+      toast.error(
+        e instanceof Error ? e.message : "Erro ao capturar arquivos da bandeja."
+      );
+    } finally {
+      setCapturandoBandeja(false);
+    }
+  }
+
+  function confirmarCapturarDaBandeja() {
+    if (idsBandejaSel.length === 0) {
+      toast.error("Marque ao menos uma digitalização na bandeja acima.");
+      return;
+    }
+    const alvosBandeja = itensBandejaAtuais.filter((i) =>
+      idsBandejaSel.includes(i.itemId)
+    );
+    solicitarConfirmacao({
+      titulo:
+        agruparBandejaComposto && idsBandejaSel.length >= 2
+          ? `Capturar ${idsBandejaSel.length} páginas da bandeja como 1 Documento Composto?`
+          : `Capturar ${idsBandejaSel.length} digitalização(ões) da bandeja no SIGAD?`,
+      descricao:
+        "Os arquivos serão movidos no servidor diretamente da Bandeja das Digitalizadoras para o repositório oficial do SIGAD FCJA, registrando o equipamento de origem, dimensões físicas reais (cm/mm), protocolo NUP e hash SHA-256.",
+      categoriaNormativa: "Central Unificada de Digitalizadoras · Metrologia Óptica 1:1",
+      variante: "sucesso",
+      rotuloConfirmar: `Sim, Indexar ${idsBandejaSel.length} Item(ns) no SIGAD`,
+      detalhesAlvo: [
+        `Arquivos: ${alvosBandeja
+          .map((a) => nomesBandeja[a.itemId] || a.nomeArquivo)
+          .slice(0, 3)
+          .join(", ")}${alvosBandeja.length > 3 ? ` (+${alvosBandeja.length - 3})` : ""}`,
+        `Núcleo Produtor: ${cadNucleo}`,
+        `Classificação PCD: ${cadCodigo || "Padrão"} (${cadTipoAtividade}) · Tipologia: ${cadTipo}`,
+        `Status & Acesso: ${cadStatusDoc} · ${cadNivelAcesso}`,
+      ],
+      onConfirmar: executarCapturaDaBandeja,
     });
   }
 
@@ -746,7 +836,7 @@ export function TelaUpload({
         type="file"
         multiple
         className="hidden"
-        accept=".pdf,.doc,.docx,.xls,.xlsx,.csv,.tif,.tiff"
+        accept=".pdf,.doc,.docx,.xls,.xlsx,.csv,.tif,.tiff,.jpg,.jpeg,.png"
         onChange={(e) => {
           receberArquivos(e.target.files);
           e.target.value = "";
@@ -859,6 +949,22 @@ export function TelaUpload({
         </div>
       </div>
 
+      {/* CENTRAL UNIFICADA DAS DIGITALIZADORAS (OMNISCAN 12 · BOOKTEK 5 · CZUR) */}
+      <BandejaDigitalizadoras
+        idsSelecionados={idsBandejaSel}
+        onIdsSelecionadosChange={setIdsBandejaSel}
+        nomesCustomizados={nomesBandeja}
+        onNomeCustomizadoChange={(itemId, novoNome) =>
+          setNomesBandeja((prev) => ({ ...prev, [itemId]: novoNome }))
+        }
+        agruparComposto={agruparBandejaComposto}
+        onAgruparCompostoChange={setAgruparBandejaComposto}
+        onItensCarregados={setItensBandejaAtuais}
+        onSolicitarCapturaBandeja={confirmarCapturarDaBandeja}
+        capturando={capturandoBandeja}
+        recarregarSignal={sinalRecarregarBandeja}
+      />
+
       {/* Área de Depósito (Compacta quando já há arquivos na fila, Expandida quando vazia) */}
       <div
         onDragOver={(e) => {
@@ -903,7 +1009,7 @@ export function TelaUpload({
                 { ext: "PDF / PDF-A", desc: "Textos e Dossiês" },
                 { ext: "XLSX / CSV", desc: "Planilhas Multi-Abas" },
                 { ext: "DOCX / DOC", desc: "Documentos Word" },
-                { ext: "TIFF / TIF", desc: "Matrizes de Imagem" },
+                { ext: "TIFF / JPG / PNG", desc: "Matrizes de Digitalização" },
               ].map((f) => (
                 <span
                   key={f.ext}
@@ -913,7 +1019,7 @@ export function TelaUpload({
                 </span>
               ))}
               <span className="inline-flex items-center rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700 border border-emerald-200">
-                Até 25 MB por arquivo
+                Até 250 MB por matriz
               </span>
             </div>
             <Button
@@ -937,7 +1043,7 @@ export function TelaUpload({
                   Zona de Depósito Ativa — Arraste mais arquivos para adicionar ao lote
                 </p>
                 <p className="text-xs text-slate-600">
-                  Formatos homologados pelo FPR (Archivematica): PDF, DOCX, XLSX, CSV e TIFF (máx. 25 MB).
+                  Formatos homologados pelo FPR (Archivematica): PDF, DOCX, XLSX, CSV, TIFF, JPG e PNG (máx. 250 MB).
                 </p>
               </div>
             </div>
@@ -965,10 +1071,11 @@ export function TelaUpload({
         </div>
       )}
 
-      {/* ESTAÇÃO DE TRABALHO QUANDO HÁ ARQUIVOS NA FILA */}
-      {pendentes.length > 0 && (
+      {/* ESTAÇÃO DE TRABALHO QUANDO HÁ ARQUIVOS NA FILA OU ITENS MARCADOS NA BANDEJA DAS DIGITALIZADORAS */}
+      {(pendentes.length > 0 || idsBandejaSel.length > 0) && (
         <div className="space-y-6">
-          {/* PASSO 1: FILA DE COMPONENTES DIGITAIS */}
+          {/* PASSO 1: FILA DE COMPONENTES DIGITAIS (UPLOAD MANUAL DO PC) */}
+          {pendentes.length > 0 && (
           <div className="rounded-2xl border bg-white p-5 shadow-sm space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b pb-3">
               <div className="flex items-center gap-3">
@@ -1139,6 +1246,7 @@ export function TelaUpload({
               })}
             </ul>
           </div>
+          )}
 
           {/* PASSO 2 & 3: METADADOS DE CAPTURA EM LOTE E CLASSIFICAÇÃO PCD */}
           <div className="rounded-2xl border bg-white p-6 shadow-sm space-y-6">
@@ -1149,19 +1257,25 @@ export function TelaUpload({
                 </span>
                 <div>
                   <h3 className="text-base font-semibold text-slate-900">
-                    Metadados de Captura em Lote (Proveniência, Acesso e Classificação PCD)
+                    Metadados Unificados de Captura (Proveniência, Acesso e Classificação PCD)
                   </h3>
                   <p className="text-xs text-muted-foreground">
-                    Estes metadados são aplicados em tempo real aos{" "}
-                    <strong>{selecionados.length} documento(s) marcado(s)</strong> e serão
-                    exportados automaticamente em <code>metadata.csv</code> e{" "}
-                    <code>rights.csv</code> para o Archivematica.
+                    Preenchimento único no SIGAD para{" "}
+                    <strong>
+                      {idsBandejaSel.length > 0
+                        ? `${idsBandejaSel.length} item(ns) da Bandeja das Digitalizadoras`
+                        : `${selecionados.length} documento(s) marcado(s)`}
+                    </strong>{" "}
+                    — exportado automaticamente em <code>metadata.csv</code> (com{" "}
+                    <code>dcterms.extent</code>) e <code>rights.csv</code> para o Archivematica.
                   </p>
                 </div>
               </div>
 
               <span className="rounded-full bg-blue-50 border border-blue-200 px-3 py-1 text-xs font-semibold text-blue-800">
-                Editando {selecionados.length} de {pendentes.length} arquivo(s)
+                {idsBandejaSel.length > 0
+                  ? `${idsBandejaSel.length} selecionado(s) na Bandeja`
+                  : `Editando ${selecionados.length} de ${pendentes.length} arquivo(s)`}
               </span>
             </div>
 
@@ -1646,27 +1760,45 @@ export function TelaUpload({
                 </span>
               </div>
 
-              <div className="flex items-center gap-2.5">
-                <Button
-                  variant="ghost"
-                  onClick={confirmarLimparFila}
-                  disabled={enviando}
-                  className="text-slate-600 hover:text-red-600"
-                >
-                  Limpar Fila
-                </Button>
-                <Button
-                  size="lg"
-                  variant="brand"
-                  onClick={confirmarCapturarPendentes}
-                  disabled={enviando || selecionados.length === 0}
-                  className="gap-2 shadow-sm"
-                >
-                  <CloudUpload className="h-4 w-4" />
-                  {enviando
-                    ? "Calculando SHA-256 e Capturando…"
-                    : `Capturar ${selecionados.length} no SIGAD`}
-                </Button>
+              <div className="flex flex-wrap items-center gap-2.5">
+                {pendentes.length > 0 && (
+                  <Button
+                    variant="ghost"
+                    onClick={confirmarLimparFila}
+                    disabled={enviando}
+                    className="text-slate-600 hover:text-red-600"
+                  >
+                    Limpar Fila
+                  </Button>
+                )}
+                {idsBandejaSel.length > 0 && (
+                  <Button
+                    size="lg"
+                    variant="brand"
+                    onClick={confirmarCapturarDaBandeja}
+                    disabled={capturandoBandeja}
+                    className="gap-2 shadow-sm bg-indigo-600 hover:bg-indigo-700"
+                  >
+                    <ScanLine className="h-4 w-4" />
+                    {capturandoBandeja
+                      ? "Indexando da Bandeja…"
+                      : `Capturar ${idsBandejaSel.length} da Bandeja das Digitalizadoras`}
+                  </Button>
+                )}
+                {pendentes.length > 0 && (
+                  <Button
+                    size="lg"
+                    variant="brand"
+                    onClick={confirmarCapturarPendentes}
+                    disabled={enviando || selecionados.length === 0}
+                    className="gap-2 shadow-sm"
+                  >
+                    <CloudUpload className="h-4 w-4" />
+                    {enviando
+                      ? "Calculando SHA-256 e Capturando…"
+                      : `Capturar ${selecionados.length} no SIGAD`}
+                  </Button>
+                )}
               </div>
             </div>
           </div>
