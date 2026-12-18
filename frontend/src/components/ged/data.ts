@@ -138,12 +138,19 @@ export type Doc = {
   softwareCaptura?: string | undefined;
   sistemaOperacionalCaptura?: string | undefined;
   sistemaIluminacao?: string | undefined;
+  perfilQuadro2?: string | undefined;
+  dataModificacaoDerivada?: string | undefined;
+  responsavelModificacaoDerivada?: string | undefined;
+  softwareProcessamentoImagem?: string | undefined;
+  acessoFisicoPermitido?: string | undefined;
+  observacaoDescritiva?: string | undefined;
   statusCq?: "PENDENTE_CQ" | "APROVADO_CQ" | "REPROVADO_RECAPTURA" | string | undefined;
   responsavelCq?: string | undefined;
   dataCq?: string | undefined;
   conformidadeQuadro2?: "CONFORME" | "ALERTA_TECNICO" | "NATO_DIGITAL" | string | undefined;
   checklistCq?: Record<string, string> | undefined;
   observacoesCq?: string | undefined;
+  resolucaoCq?: string | undefined;
 };
 
 export const SUPORTES_FISICOS_OPCOES = [

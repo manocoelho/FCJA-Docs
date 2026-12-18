@@ -157,6 +157,7 @@ export async function salvarControleQualidadeDocumento(
     statusCq: "APROVADO_CQ" | "REPROVADO_RECAPTURA" | "PENDENTE_CQ" | string;
     checklist: Record<string, string>;
     observacoesCq?: string;
+    resolucaoCq?: string;
   }
 ): Promise<{
   sucesso: boolean;
@@ -165,6 +166,7 @@ export async function salvarControleQualidadeDocumento(
   dataCq: string;
   checklistCq: Record<string, string>;
   observacoesCq: string;
+  resolucaoCq?: string;
 }> {
   const res = await fetch(
     `${API_BASE_URL}/api/documentos/${encodeURIComponent(docId)}/controle-qualidade`,

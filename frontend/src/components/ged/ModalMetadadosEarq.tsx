@@ -278,7 +278,7 @@ export function ModalMetadadosEarq({
             {doc.nome}
           </DialogTitle>
           <DialogDescription>
-            Ficha Descritiva e de Preservação Digital conforme as diretrizes do CONARQ e PREMIS.
+            Ficha Descritiva e de Preservação Digital
           </DialogDescription>
         </DialogHeader>
 
@@ -415,12 +415,8 @@ export function ModalMetadadosEarq({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h4 className="text-xs font-bold uppercase tracking-wider text-blue-900">
-                    Governança Arquivística e-ARQ Brasil v2 (Sigilo ECV6/ECV7 & Reclassificação PCD/TTD)
+                    Governança Arquivística(Sigilo, PCD/TTD)
                   </h4>
-                  <p className="text-[11px] text-blue-700">
-                    Operações normativas restritas ao Arquivista e Administrador com registro de{" "}
-                    <code>valorAnterior</code> na Trilha de Auditoria.
-                  </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   <Button

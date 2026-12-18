@@ -30,11 +30,13 @@ export function SecaoControleQualidadeQuadrosFcja({
   const [statusCqLocal, setStatusCqLocal] = useState(doc.statusCq || "PENDENTE_CQ");
   const [checklist, setChecklist] = useState<Record<string, string>>({});
   const [obsCq, setObsCq] = useState(doc.observacoesCq || "");
+  const [resolucaoCq, setResolucaoCq] = useState(doc.resolucaoCq || "");
   const [salvando, setSalvando] = useState(false);
 
   useEffect(() => {
     setStatusCqLocal(doc.statusCq || "PENDENTE_CQ");
     setObsCq(doc.observacoesCq || "");
+    setResolucaoCq(doc.resolucaoCq || "");
     const base: Record<string, string> = {};
     for (const c of CRITERIOS_QUADRO5_PADRAO) {
       base[c.chave] = doc.checklistCq?.[c.chave] || "CONFORME";
@@ -49,6 +51,7 @@ export function SecaoControleQualidadeQuadrosFcja({
         statusCq: novoStatus,
         checklist,
         observacoesCq: obsCq,
+        resolucaoCq,
       });
       setStatusCqLocal(resp.statusCq);
       toast.success(
@@ -174,39 +177,86 @@ export function SecaoControleQualidadeQuadrosFcja({
             {doc.localDigitalizacao || "Laboratório Digitalih / GONGD / GEDA — FCJA"}
           </p>
         </div>
+
+        <div>
+          <p className="text-muted-foreground">Localização Física (Sala / Estante / Caixa / Capilha)</p>
+          <p className="mt-0.5 font-medium text-slate-800">
+            {doc.localizacaoFisica || "Não informada"}
+          </p>
+        </div>
+        <div>
+          <p className="text-muted-foreground">Localização Digital &amp; Acesso Físico</p>
+          <p className="mt-0.5 font-medium text-slate-800 truncate" title={doc.url || ""}>
+            {doc.acessoFisicoPermitido === "VEDADO_SUBSTITUICAO_DIGITAL"
+              ? "Acesso físico vedado (usar digital)"
+              : doc.acessoFisicoPermitido === "RESTRITO_CONSERVACAO"
+              ? "Acesso físico restrito (conservação)"
+              : "Acesso físico permitido (com supervisão)"}
+            {doc.relacoes && doc.relacoes.length > 0
+              ? ` · ${doc.relacoes.length} unidade(s) relacionada(s)`
+              : ""}
+          </p>
+        </div>
+        <div>
+          <p className="text-muted-foreground">Perfil de Matriz (Quadro 2) &amp; Observação</p>
+          <p className="mt-0.5 font-medium text-slate-800">
+            {doc.perfilQuadro2 || "Padrão automático"}
+            {doc.observacaoDescritiva ? ` — ${doc.observacaoDescritiva}` : ""}
+          </p>
+        </div>
       </div>
 
-      {/* Bloco 2: Metadados Técnicos da Matriz/Derivada (Quadro 3) */}
-      {(doc.modoCor || doc.profundidadeCor || doc.softwareCaptura) && (
-        <div className="rounded-lg border border-slate-200 bg-white p-3 space-y-2">
-          <p className="font-bold text-slate-700 flex items-center gap-1.5">
-            <Sliders className="h-3.5 w-3.5 text-blue-600" />
-            Metadados Técnicos do Representante Digital (Quadro 3 das Diretrizes FCJA)
-          </p>
-          <div className="grid gap-2.5 sm:grid-cols-3">
-            <div>
-              <p className="text-muted-foreground">Modo &amp; Profundidade de Cor</p>
-              <p className="mt-0.5 font-medium text-slate-900">
-                {doc.modoCor || "—"} {doc.profundidadeCor ? `· ${doc.profundidadeCor}` : ""}
-              </p>
-            </div>
-            <div>
-              <p className="text-muted-foreground">Compressão &amp; Perfil ICC</p>
-              <p className="mt-0.5 font-medium text-slate-900">
-                {doc.compressaoMatriz || "Nativa"}{" "}
-                {doc.perfilCorIcc ? `· ${doc.perfilCorIcc}` : ""}
-              </p>
-            </div>
-            <div>
-              <p className="text-muted-foreground">Software &amp; Sistema Operacional</p>
-              <p className="mt-0.5 font-medium text-slate-900">
-                {doc.softwareCaptura || "SIGAD FCJA"}{" "}
-                {doc.sistemaOperacionalCaptura ? `(${doc.sistemaOperacionalCaptura})` : ""}
-              </p>
-            </div>
+      {/* Bloco 2: Metadados Técnicos Completos da Matriz/Derivada (Quadro 3 — 18 itens) */}
+      <div className="rounded-lg border border-slate-200 bg-white p-3 space-y-2">
+        <p className="font-bold text-slate-700 flex items-center gap-1.5">
+          <Sliders className="h-3.5 w-3.5 text-blue-600" />
+          Metadados Técnicos do Representante Digital (Quadro 3 das Diretrizes FCJA)
+        </p>
+        <div className="grid gap-2.5 sm:grid-cols-3">
+          <div>
+            <p className="text-muted-foreground">Modo &amp; Profundidade de Cor</p>
+            <p className="mt-0.5 font-medium text-slate-900">
+              {doc.modoCor || "—"} {doc.profundidadeCor ? `· ${doc.profundidadeCor}` : ""}
+            </p>
+          </div>
+          <div>
+            <p className="text-muted-foreground">Resolução, Pixels &amp; Compressão</p>
+            <p className="mt-0.5 font-medium text-slate-900">
+              {doc.resolucaoDpi ? `${doc.resolucaoDpi} DPI` : "—"}
+              {doc.larguraPx && doc.alturaPx ? ` · ${doc.larguraPx}×${doc.alturaPx} px` : ""}
+              {doc.compressaoMatriz ? ` · ${doc.compressaoMatriz}` : ""}
+            </p>
+          </div>
+          <div>
+            <p className="text-muted-foreground">Sistema de Iluminação &amp; Perfil ICC</p>
+            <p className="mt-0.5 font-medium text-slate-900">
+              {doc.sistemaIluminacao || "Iluminação Planetária LED (Digitalih)"}
+              {doc.perfilCorIcc ? ` · ${doc.perfilCorIcc}` : ""}
+            </p>
+          </div>
+          <div>
+            <p className="text-muted-foreground">Software de Captura &amp; S.O.</p>
+            <p className="mt-0.5 font-medium text-slate-900">
+              {doc.softwareCaptura || "Estação Web SIGAD FCJA"}{" "}
+              {doc.sistemaOperacionalCaptura ? `(${doc.sistemaOperacionalCaptura})` : ""}
+            </p>
+          </div>
+          <div>
+            <p className="text-muted-foreground">Derivada: Modificação &amp; Responsável</p>
+            <p className="mt-0.5 font-medium text-slate-900">
+              {doc.dataModificacaoDerivada
+                ? `${doc.dataModificacaoDerivada} · ${doc.responsavelModificacaoDerivada || "Sistema"}`
+                : "Matriz intacta (sem derivada modificada)"}
+            </p>
+          </div>
+          <div>
+            <p className="text-muted-foreground">Software de Processamento (Derivadas)</p>
+            <p className="mt-0.5 font-medium text-slate-900">
+              {doc.softwareProcessamentoImagem || "N/A (Matriz sem tratamento — Obs. 2)"}
+            </p>
           </div>
         </div>
-      )}
+      </div>
 
       {/* Barra de Ações do Controle de Qualidade (Quadro 5 + Apêndice 1) */}
       <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
@@ -285,6 +335,19 @@ export function SecaoControleQualidadeQuadrosFcja({
               value={obsCq}
               onChange={(e) => setObsCq(e.target.value)}
               placeholder="Registre observações técnicas ou motivo de recaptura, se houver..."
+              className="text-xs"
+            />
+          </div>
+
+          <div className="space-y-1">
+            <span className="font-semibold text-slate-700">
+              Registro Formal da Resolução / Ação Corretiva (Seção 6 — Melhoria Contínua)
+            </span>
+            <Textarea
+              rows={2}
+              value={resolucaoCq}
+              onChange={(e) => setResolucaoCq(e.target.value)}
+              placeholder="Ex: Reenquadrado e recapturado a 300 DPI com margem preta de 0,2 cm após ajuste do escâner..."
               className="text-xs"
             />
           </div>

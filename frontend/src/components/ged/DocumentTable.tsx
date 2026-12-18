@@ -24,7 +24,6 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Textarea } from "@/components/ui/textarea";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -33,15 +32,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { Label } from "@/components/ui/label";
 import { exportarCsv, exportarExcel, exportarPdf } from "./export";
 import { toast } from "sonner";
 import {
@@ -59,14 +49,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import {
-  ANOS,
-  NIVEIS_ACESSO_OPCOES,
-  NUCLEOS,
-  STATUS_DOCUMENTO_OPCOES,
-  type Doc,
-} from "./data";
-import { TIPOLOGIAS_MEIO } from "@/components/ged/codigos";
+import type { Doc } from "./data";
+import { ModalEditarMetadadosDoc } from "@/components/ged/ModalEditarMetadadosDoc";
 import { ModalMetadadosEarq } from "@/components/ged/ModalMetadadosEarq";
 import { ModalEliminacaoControlada } from "@/components/ged/ModalEliminacaoControlada";
 import {
@@ -146,17 +130,8 @@ export function DocumentTable({
     [docs, fichaDocId]
   );
 
-  // Estados de edição de metadados
+  // Estado de edição completa de metadados (ModalEditarMetadadosDoc)
   const [editando, setEditando] = useState<Doc | null>(null);
-  const [novoNome, setNovoNome] = useState("");
-  const [novaDescricao, setNovaDescricao] = useState("");
-  const [novaCategoria, setNovaCategoria] = useState("");
-  const [novoAno, setNovoAno] = useState<number>(new Date().getFullYear());
-  const [novoNucleo, setNovoNucleo] = useState("");
-  const [novoAutor, setNovoAutor] = useState("");
-  const [novoStatusDoc, setNovoStatusDoc] = useState("ORIGINAL");
-  const [novoNivelAcesso, setNovoNivelAcesso] = useState("OSTENSIVO");
-  const [novaHipoteseLegal, setNovaHipoteseLegal] = useState("");
   const {
     confirmacaoAtiva,
     processandoConfirmacao,
@@ -165,64 +140,32 @@ export function DocumentTable({
     executarConfirmacao,
   } = useConfirmacaoSigad();
 
-  const anosDisponiveis = useMemo(() => {
-    const base = new Set<number>([...ANOS, ...docs.map((d) => d.ano), novoAno]);
-    return [...base].sort((a, b) => a - b);
-  }, [docs, novoAno]);
+  const anosExistentes = useMemo(() => docs.map((d) => d.ano), [docs]);
 
   function abrirEdicao(doc: Doc) {
     setEditando(doc);
-    setNovoNome(doc.nome);
-    setNovaDescricao(doc.descricao || "");
-    setNovaCategoria(doc.categoria);
-    setNovoAno(doc.ano);
-    setNovoNucleo(doc.nucleo);
-    setNovoAutor(doc.autor || "Fundação Casa de José Américo (FCJA)");
-    setNovoStatusDoc(doc.statusDocumento || "ORIGINAL");
-    setNovoNivelAcesso(doc.nivelAcesso || "OSTENSIVO");
-    setNovaHipoteseLegal(doc.hipoteseLegal || "");
   }
 
-  function salvarEdicao() {
-    const nome = novoNome.trim();
-    if (!editando) return;
-    if (nome.length < 3) {
-      toast.error("Nome inválido", { description: "Informe ao menos 3 caracteres." });
-      return;
-    }
-    if (!novaCategoria || !novoNucleo) {
-      toast.error("Dados incompletos", { description: "Informe tipologia e núcleo de pesquisa." });
-      return;
-    }
-    const docAlvo = editando;
+  function solicitarSalvarEdicao(docAlvo: Doc, dados: DadosEdicaoDoc) {
     solicitarConfirmacao({
       titulo: "Você deseja prosseguir com a alteração dos metadados deste documento?",
       descricao:
-        "Os metadados descritivos, contextuais e de acesso serão atualizados e um evento procedimental (EarqEventoProc) será registrado na Trilha de Auditoria.",
-      categoriaNormativa: "Retificação de Metadados · e-ARQ Brasil v2",
+        "Os metadados descritivos, de arranjo, acesso e técnicos (Quadros 1–4) serão atualizados e um evento procedimental (EarqEventoProc) será registrado na Trilha de Auditoria.",
+      categoriaNormativa: "Retificação de Metadados · e-ARQ Brasil v2 & Diretrizes FCJA",
       variante: "primaria",
       rotuloConfirmar: "Sim, Salvar e Auditar",
       detalhesAlvo: [
         `Protocolo: ${docAlvo.numeroProtocolo || docAlvo.id.slice(0, 8)}`,
-        `Título: ${nome}`,
-        `Tipologia & Ano: ${novaCategoria} (${novoAno})`,
-        `Status & Acesso: ${novoStatusDoc} · ${novoNivelAcesso}`,
+        `Título: ${dados.nome}`,
+        `Tipologia & Ano: ${dados.categoria} (${dados.ano})`,
+        `Status & Acesso: ${dados.statusDocumento || docAlvo.statusDocumento || "ORIGINAL"} · ${dados.nivelAcesso || docAlvo.nivelAcesso || "OSTENSIVO"}`,
+        ...(dados.codigoClassificacao ? [`Classificação/CODEARQ: ${dados.codigoClassificacao}`] : []),
       ],
       onConfirmar: () => {
         if (onEdit) {
-          onEdit(docAlvo, {
-            nome,
-            categoria: novaCategoria,
-            ano: novoAno,
-            nucleo: novoNucleo,
-            descricao: novaDescricao.trim(),
-            autor: novoAutor.trim() || "Fundação Casa de José Américo (FCJA)",
-            statusDocumento: novoStatusDoc,
-            nivelAcesso: novoNivelAcesso,
-            hipoteseLegal: novaHipoteseLegal.trim(),
-          });
+          onEdit(docAlvo, dados);
         } else {
-          onRename?.(docAlvo, nome);
+          onRename?.(docAlvo, dados.nome);
         }
         setEditando(null);
       },
@@ -686,153 +629,13 @@ export function DocumentTable({
         onConfirmar={processarEliminacaoControlada}
       />
 
-      {/* Modal de Edição de Metadados Descritivos e e-ARQ v2 */}
-      <Dialog open={editando !== null} onOpenChange={(o) => !o && setEditando(null)}>
-        <DialogContent className="sm:max-w-xl">
-          <DialogHeader>
-            <DialogTitle>Retificar Metadados do Documento</DialogTitle>
-            <DialogDescription>
-              Toda alteração de metadados gera automaticamente um evento procedimental (
-              <code>EarqEventoProc</code>) na Trilha de Auditoria.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="space-y-4">
-            <div className="space-y-2">
-              <Label htmlFor="novo-nome">Nome do arquivo / Título</Label>
-              <Input
-                id="novo-nome"
-                value={novoNome}
-                onChange={(e) => setNovoNome(e.target.value)}
-                onKeyDown={(e) => e.key === "Enter" && salvarEdicao()}
-              />
-            </div>
-
-            <div className="space-y-2">
-              <Label htmlFor="novo-autor">Autor / Produtor Arquivístico</Label>
-              <Input
-                id="novo-autor"
-                value={novoAutor}
-                onChange={(e) => setNovoAutor(e.target.value)}
-                placeholder="Ex: Fundação Casa de José Américo (FCJA)"
-              />
-            </div>
-
-            <div className="space-y-2">
-              <Label htmlFor="nova-descricao">
-                Descrição / Contexto do Documento (Âmbito e Conteúdo — <code>dc.description</code>)
-              </Label>
-              <Textarea
-                id="nova-descricao"
-                rows={3}
-                value={novaDescricao}
-                onChange={(e) => setNovaDescricao(e.target.value)}
-                placeholder="Informações detalhadas sobre o documento (contexto da foto, pessoas, local, evento, assunto)..."
-                className="resize-y"
-              />
-            </div>
-
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div className="space-y-2">
-                <Label>Tipologia Documental</Label>
-                <Select value={novaCategoria} onValueChange={setNovaCategoria}>
-                  <SelectTrigger>
-                    <SelectValue placeholder="Selecione" />
-                  </SelectTrigger>
-                  <SelectContent className="max-h-60 overflow-y-auto">
-                    {TIPOLOGIAS_MEIO.map((t) => (
-                      <SelectItem key={t} value={t}>
-                        {t}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="space-y-2">
-                <Label>Ano de Produção</Label>
-                <Select value={String(novoAno)} onValueChange={(v) => setNovoAno(Number(v))}>
-                  <SelectTrigger>
-                    <SelectValue placeholder="Selecione" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {anosDisponiveis.map((a) => (
-                      <SelectItem key={a} value={String(a)}>
-                        {a}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
-
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div className="space-y-2">
-                <Label>Status do Documento</Label>
-                <Select value={novoStatusDoc} onValueChange={setNovoStatusDoc}>
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {STATUS_DOCUMENTO_OPCOES.map((op) => (
-                      <SelectItem key={op.valor} value={op.valor}>
-                        {op.rotulo}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="space-y-2">
-                <Label>Nível de Acesso (LAI / LGPD)</Label>
-                <Select value={novoNivelAcesso} onValueChange={setNovoNivelAcesso}>
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {NIVEIS_ACESSO_OPCOES.map((op) => (
-                      <SelectItem key={op.valor} value={op.valor}>
-                        {op.rotulo}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
-
-            {novoNivelAcesso !== "OSTENSIVO" && (
-              <div className="space-y-2">
-                <Label htmlFor="hipotese-legal">Fundamentação / Hipótese Legal (LGPD / LAI)</Label>
-                <Input
-                  id="hipotese-legal"
-                  value={novaHipoteseLegal}
-                  onChange={(e) => setNovaHipoteseLegal(e.target.value)}
-                  placeholder="Ex: Art. 31 da Lei 12.527/2011 (Informação Pessoal)"
-                />
-              </div>
-            )}
-
-            <div className="space-y-2 grid min-w-0">
-              <Label>Núcleo de pesquisa</Label>
-              <Select value={novoNucleo} onValueChange={setNovoNucleo}>
-                <SelectTrigger className="w-full max-w-full overflow-hidden [&>span]:truncate [&>span]:min-w-0 text-left">
-                  <SelectValue placeholder="Selecione" />
-                </SelectTrigger>
-                <SelectContent className="max-w-[min(90vw,42rem)]">
-                  {NUCLEOS.filter((n) => n !== "Todos").map((n) => (
-                    <SelectItem key={n} value={n} className="whitespace-normal">
-                      {n}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setEditando(null)}>
-              Cancelar
-            </Button>
-            <Button onClick={salvarEdicao}>Salvar e Auditar</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      {/* Modal Completo de Retificação de Metadados (e-ARQ v2 + Quadro de Arranjo + Diretrizes FCJA Q1–Q4) */}
+      <ModalEditarMetadadosDoc
+        doc={editando}
+        anosExistentes={anosExistentes}
+        onFechar={() => setEditando(null)}
+        onSolicitarSalvar={solicitarSalvarEdicao}
+      />
 
       <ModalConfirmacaoAcaoSigad
         dados={confirmacaoAtiva}

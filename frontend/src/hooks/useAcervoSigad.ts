@@ -17,11 +17,41 @@ export interface DadosEdicaoDoc {
   categoria: string;
   ano: number;
   nucleo: string;
+  sigla?: string | undefined;
   descricao?: string | undefined;
   autor?: string | undefined;
+  redator?: string | undefined;
+  originador?: string | undefined;
+  destinatario?: string | undefined;
+  genero?: string | undefined;
   statusDocumento?: string | undefined;
+  meio?: string | undefined;
   nivelAcesso?: string | undefined;
   hipoteseLegal?: string | undefined;
+  previsaoDesclassificacao?: string | undefined;
+  tipoAtividade?: string | undefined;
+  codigoClassificacao?: string | undefined;
+  descricaoCodigo?: string | undefined;
+  dossieId?: string | undefined;
+  unidadeInformacao?: string | undefined;
+  arranjoNoId?: string | undefined;
+  nivelDescricao?: string | undefined;
+  dataDocumentoOriginal?: string | undefined;
+  pontosAcesso?: string | undefined;
+  localizacaoFisica?: string | undefined;
+  suporteFisico?: string | undefined;
+  quantidadeItensFisicos?: string | undefined;
+  acessoFisicoPermitido?: string | undefined;
+  estadoConservacao?: string | undefined;
+  higienizadoDesmetalizado?: boolean | undefined;
+  direitosAutorais?: string | undefined;
+  localDigitalizacao?: string | undefined;
+  setorOrigem?: string | undefined;
+  observacaoDescritiva?: string | undefined;
+  perfilQuadro2?: string | undefined;
+  sistemaIluminacao?: string | undefined;
+  softwareCaptura?: string | undefined;
+  softwareProcessamentoImagem?: string | undefined;
 }
 
 export function useAcervoSigad(usuarioLogado: string | null, usuarioPapel: string | null) {
@@ -186,55 +216,72 @@ export function useAcervoSigad(usuarioLogado: string | null, usuarioPapel: strin
             categoria: dados.categoria,
             ano: dados.ano,
             nucleo: dados.nucleo,
+            sigla: dados.sigla,
             descricao: dados.descricao,
             autor: dados.autor,
+            redator: dados.redator,
+            originador: dados.originador,
+            destinatario: dados.destinatario,
+            genero: dados.genero,
             status_documento: dados.statusDocumento,
+            meio: dados.meio,
             nivel_acesso: dados.nivelAcesso,
             hipotese_legal: dados.hipoteseLegal,
+            previsao_desclassificacao: dados.previsaoDesclassificacao,
+            tipo_atividade: dados.tipoAtividade,
+            codigo_classificacao: dados.codigoClassificacao,
+            descricao_codigo: dados.descricaoCodigo,
+            dossie_id: dados.dossieId,
+            unidade_informacao: dados.unidadeInformacao,
+            arranjo_no_id: dados.arranjoNoId,
+            nivel_descricao: dados.nivelDescricao,
+            data_documento_original: dados.dataDocumentoOriginal,
+            pontos_acesso: dados.pontosAcesso,
+            localizacao_fisica: dados.localizacaoFisica,
+            suporte_fisico: dados.suporteFisico,
+            quantidade_itens_fisicos: dados.quantidadeItensFisicos,
+            acesso_fisico_permitido: dados.acessoFisicoPermitido,
+            estado_conservacao: dados.estadoConservacao,
+            higienizado_desmetalizado: dados.higienizadoDesmetalizado,
+            direitos_autorais: dados.direitosAutorais,
+            local_digitalizacao: dados.localDigitalizacao,
+            setor_origem: dados.setorOrigem,
+            observacao_descritiva: dados.observacaoDescritiva,
+            perfil_quadro2: dados.perfilQuadro2,
+            sistema_iluminacao: dados.sistemaIluminacao,
+            software_captura: dados.softwareCaptura,
+            software_processamento_imagem: dados.softwareProcessamentoImagem,
             usuario_responsavel: usuarioLogado || "sistema",
             papel_usuario: usuarioPapel || "",
           }),
         });
-        if (!res.ok) throw new Error("Falha ao atualizar no backend");
+        if (!res.ok) {
+          const errBody = await res.json().catch(() => null);
+          throw new Error(errBody?.detail || "Falha ao atualizar no backend");
+        }
 
         const respostaApi = await res.json();
+        const patchDoc: Partial<Doc> = {
+          ...dados,
+          url: respostaApi.url || doc.url,
+          conformidadeQuadro2: respostaApi.conformidadeQuadro2 ?? doc.conformidadeQuadro2,
+          codearqReferencia: respostaApi.codearqReferencia ?? doc.codearqReferencia,
+          caminhoArranjo: respostaApi.caminhoArranjo ?? doc.caminhoArranjo,
+          codigoDossie: respostaApi.codigoDossie ?? doc.codigoDossie,
+        };
         setDocumentosApi((prev) =>
-          prev.map((d) =>
-            d.id === doc.id
-              ? {
-                  ...d,
-                  nome: dados.nome,
-                  categoria: dados.categoria,
-                  ano: dados.ano,
-                  nucleo: dados.nucleo,
-                  descricao: dados.descricao ?? d.descricao,
-                  autor: dados.autor ?? d.autor,
-                  statusDocumento: dados.statusDocumento ?? d.statusDocumento,
-                  nivelAcesso: dados.nivelAcesso ?? d.nivelAcesso,
-                  hipoteseLegal: dados.hipoteseLegal ?? d.hipoteseLegal,
-                  url: respostaApi.url || d.url,
-                }
-              : d
-          )
+          prev.map((d) => (d.id === doc.id ? { ...d, ...patchDoc } : d))
         );
         setEdicoes((prev) => ({
           ...prev,
-          [doc.id]: {
-            nome: dados.nome,
-            categoria: dados.categoria,
-            ano: dados.ano,
-            nucleo: dados.nucleo,
-            descricao: dados.descricao ?? doc.descricao,
-            autor: dados.autor ?? doc.autor,
-            statusDocumento: dados.statusDocumento ?? doc.statusDocumento,
-            nivelAcesso: dados.nivelAcesso ?? doc.nivelAcesso,
-            hipoteseLegal: dados.hipoteseLegal ?? doc.hipoteseLegal,
-          },
+          [doc.id]: patchDoc,
         }));
         toast.success("Metadados atualizados e auditados", { description: dados.nome });
-      } catch (erro) {
+      } catch (erro: unknown) {
         console.error(erro);
-        toast.error("Erro na atualização", { description: "Não foi possível editar o documento." });
+        toast.error("Erro na atualização", {
+          description: erro instanceof Error ? erro.message : "Não foi possível editar o documento.",
+        });
       }
     },
     [usuarioLogado, usuarioPapel]

@@ -110,6 +110,7 @@ class DocumentoModel(Base):
     higienizado_desmetalizado = Column(Integer, default=1)
 
     # Metadados Técnicos Completos da Matriz/Derivada (Quadro 3 das Diretrizes FCJA)
+    perfil_quadro2 = Column(String(80), default="")
     profundidade_cor = Column(String(60), default="")
     modo_cor = Column(String(60), default="")
     compressao_matriz = Column(String(80), default="")
@@ -117,6 +118,13 @@ class DocumentoModel(Base):
     software_captura = Column(String(160), default="")
     sistema_operacional_captura = Column(String(100), default="")
     sistema_iluminacao = Column(String(160), default="Iluminação Planetária LED Controlada (Digitalih)")
+    data_modificacao_derivada = Column(String(35), default="")
+    responsavel_modificacao_derivada = Column(String(120), default="")
+    software_processamento_imagem = Column(String(160), default="")
+
+    # Complementos Descritivos NOBRADE (Quadro 4 — Observação e Acesso Físico)
+    acesso_fisico_permitido = Column(String(80), default="LIVRE_COM_SUPERVISAO")
+    observacao_descritiva = Column(String(1000), default="")
 
     # Controle de Qualidade da Imagem (Quadro 2, Quadro 5 e Planilha Apêndice 1)
     status_cq = Column(String(40), default="PENDENTE_CQ")  # PENDENTE_CQ | APROVADO_CQ | REPROVADO_RECAPTURA
@@ -125,3 +133,4 @@ class DocumentoModel(Base):
     conformidade_quadro2 = Column(String(40), default="")
     checklist_cq_json = Column(String(4000), default="{}")
     observacoes_cq = Column(String(1000), default="")
+    resolucao_cq = Column(String(1000), default="")

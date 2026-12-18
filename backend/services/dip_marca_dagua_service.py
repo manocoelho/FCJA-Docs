@@ -579,6 +579,11 @@ def gerar_copia_dip_documento_individual(
             f"O formato '.{ext}' não suporta carimbo visual DIP (disponível para PDF, TIFF, JPEG e PNG)."
         )
 
+    # Registra os 3 metadados técnicos exclusivos de derivadas (Quadro 3 das Diretrizes FCJA, págs. 17–18)
+    doc.data_modificacao_derivada = datetime.now().strftime("%d/%m/%Y %H:%M:%S")
+    doc.responsavel_modificacao_derivada = usuario_responsavel
+    doc.software_processamento_imagem = "SIGAD FCJA — Módulo DIP (Pillow / ReportLab)"
+
     registrar_evento(
         db=db,
         categoria_evento="PRESERVACAO",

@@ -457,9 +457,8 @@ export function TelaArchivematicaSigad({
 
       {/* SUB-ABA 1: CONSTRUTOR DE PACOTES SIP */}
       {subAba === "construtor" && (
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-          <div className="lg:col-span-2 space-y-4 rounded-2xl border bg-white p-6 shadow-sm">
-            <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="space-y-4 rounded-2xl border bg-white p-6 shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h3 className="text-lg font-semibold text-slate-900">
                   Seleção de Documentos ou Dossiê para Empacotamento SIP (Standard Transfer)
@@ -720,82 +719,31 @@ export function TelaArchivematicaSigad({
                 )}
               </div>
             </div>
-          </div>
 
-          {/* Painel Lateral de Prévia da Estrutura Standard Transfer (Archivematica 1.18.0) */}
-          <div className="space-y-4 rounded-2xl border bg-slate-950 p-6 text-slate-200 shadow-sm flex flex-col justify-between">
-            <div className="space-y-4">
-              <div className="flex items-center gap-2 text-blue-400 text-xs font-bold uppercase tracking-wider">
-                <Archive className="h-4 w-4" /> Estrutura Standard Transfer (192.168.1.132)
-              </div>
-              <h4 className="text-lg font-semibold text-white">
-                Conformidade 100% com o Archivematica 1.18.0 da FCJA
-              </h4>
-              <p className="text-xs text-slate-400 leading-relaxed">
-                O SIGAD gera automaticamente o pacote no formato{" "}
-                <strong className="text-white">Standard Transfer</strong> exigido pela API{" "}
-                <code>/api/v2beta/package</code> e valida os direitos via{" "}
-                <code>/api/v2beta/validate/rights/</code>:
-              </p>
-
-              <pre className="rounded-xl bg-slate-900/90 border border-white/10 p-3.5 text-[11px] font-mono text-emerald-300 overflow-x-auto leading-relaxed">
-{`${nomeTransferenciaSip.trim() || "BR_PB_FCJA_NIVEL_CLASSIFICACAO"}/
-├── objects/
-│   └── (${docsMarcados.length} arquivo(s) c/ nomenclatura CODEARQ)
-└── metadata/
-    ├── metadata.csv       (15 DC + dcterms + FCJA)
-    ├── rights.csv         (18 col. PREMIS Rights / LAI)
-    ├── premis.xml         (PREMIS v3 XML pré-depósito)
-    ├── mets_earq_manifest.xml
-    └── submissionDocumentation/
-        └── termo_recolhimento_sigad_fcja.txt`}
-              </pre>
-
-              <div className="space-y-2 rounded-xl bg-white/5 p-3.5 text-xs text-slate-300">
-                <p className="font-semibold text-white">Campos gerados automaticamente:</p>
-                <ul className="list-disc pl-4 space-y-1 text-[11px] text-slate-400">
-                  <li>
-                    <strong>metadata.csv:</strong> <code>filename</code> (<code>objects/...</code>),{" "}
-                    <code>dc.title</code>, <code>dc.creator</code>, <code>dc.date</code> (ISO 8601),{" "}
-                    <code>dc.type</code> (DCMI), <code>dc.language</code> (<code>pt-BR</code>),{" "}
-                    <code>dcterms.isPartOf</code>, <code>classificacao</code>,{" "}
-                    <code>prazo_guarda</code>, <code>destinacao_prevista</code>
-                  </li>
-                  <li>
-                    <strong>rights.csv:</strong> 18 colunas PREMIS Rights (<code>statute</code>,{" "}
-                    <code>jurisdiction=br</code>, Lei nº 12.527/2011 LAI,{" "}
-                    <code>grant_act=disseminate</code>)
-                  </li>
-                  <li>
-                    <strong>premis.xml:</strong> fixidade SHA-256, PRONOM PUID e eventos ISO 8601
-                  </li>
-                </ul>
-              </div>
-            </div>
-
-            <div className="pt-4 border-t border-white/10 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-4">
+            <div>
               {!temPermissaoArquivista && (
-                <p className="text-xs text-amber-300">
+                <p className="text-xs text-amber-700">
                   Apenas perfis <strong>Arquivista</strong> ou <strong>Administrador</strong> podem
                   gerar pacotes SIP oficiais.
                 </p>
               )}
-              <Button
-                variant="brand"
-                className="w-full gap-2"
-                disabled={
-                  !temPermissaoArquivista ||
-                  gerandoSip ||
-                  (docsMarcados.length === 0 && dossieSelecionado === "NENHUM")
-                }
-                onClick={handleConstruirEnviarSip}
-              >
-                <Send className="h-4 w-4" />
-                {gerandoSip
-                  ? "Construindo Standard Transfer e Validando Rights..."
-                  : `Construir SIP (${docsMarcados.length} doc.) e Iniciar Transfer`}
-              </Button>
             </div>
+            <Button
+              variant="brand"
+              className="gap-2"
+              disabled={
+                !temPermissaoArquivista ||
+                gerandoSip ||
+                (docsMarcados.length === 0 && dossieSelecionado === "NENHUM")
+              }
+              onClick={handleConstruirEnviarSip}
+            >
+              <Send className="h-4 w-4" />
+              {gerandoSip
+                ? "Construindo Standard Transfer e Validando Rights..."
+                : `Construir SIP (${docsMarcados.length} doc.) e Iniciar Transfer`}
+            </Button>
           </div>
         </div>
       )}

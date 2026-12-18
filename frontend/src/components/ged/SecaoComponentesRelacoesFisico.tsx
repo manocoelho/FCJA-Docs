@@ -1,13 +1,10 @@
 import { useEffect, useState } from "react";
 import {
-  Archive,
   Download,
   GitBranch,
   Layers,
-  MapPin,
   Paperclip,
   Plus,
-  RotateCcw,
   Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -33,7 +30,6 @@ import { formatarHashCurto, formatarTamanho } from "@/lib/formatters";
 import {
   adicionarComponenteDigital,
   buscarComponentesDocumento,
-  registrarMovimentacaoFisica,
   removerComponenteDigital,
   removerRelacaoDocumento,
   vincularRelacaoDocumento,
@@ -70,20 +66,9 @@ export function SecaoComponentesRelacoesFisico({
   const [tipoRelacao, setTipoRelacao] = useState("REFERENCIA");
   const [notaRelacao, setNotaRelacao] = useState("");
 
-  // 3. Guarda Física & Movimentação/Empréstimo (e-ARQ 2.4 / 5.5.1 a 5.5.9)
-  const [painelFisico, setPainelFisico] = useState(false);
-  const [acaoFisica, setAcaoFisica] = useState<
-    "EMPRESTIMO_CONSULTA" | "ENVIO_RESTAURACAO" | "DEVOLUCAO_ACERVO" | "ATUALIZAR_LOCALIZACAO"
-  >("EMPRESTIMO_CONSULTA");
-  const [locFisicaEdit, setLocFisicaEdit] = useState(doc.localizacaoFisica || "");
-  const [solicitanteFisico, setSolicitanteFisico] = useState("");
-  const [finalidadeFisica, setFinalidadeFisica] = useState("");
-  const [prazoDevolucao, setPrazoDevolucao] = useState("");
-
   useEffect(() => {
     setComponentes(doc.componentes || []);
     setRelacoes(doc.relacoes || []);
-    setLocFisicaEdit(doc.localizacaoFisica || "");
     buscarComponentesDocumento(doc.id)
       .then((lista) => setComponentes(lista))
       .catch(() => {});
@@ -178,26 +163,6 @@ export function SecaoComponentesRelacoesFisico({
     }
   }
 
-  async function salvarMovimentacaoFisica() {
-    try {
-      await registrarMovimentacaoFisica(doc.id, {
-        acao: acaoFisica,
-        localizacao_fisica: locFisicaEdit.trim(),
-        solicitante: solicitanteFisico.trim(),
-        finalidade: finalidadeFisica.trim(),
-        prazo_devolucao: prazoDevolucao.trim(),
-      });
-      toast.success("Controle físico/topográfico atualizado e auditado!");
-      setPainelFisico(false);
-      window.dispatchEvent(new CustomEvent("fcja-acervo-atualizado"));
-      onAtualizado();
-    } catch (e: unknown) {
-      const msg = e instanceof Error ? e.message : "Falha na movimentação física";
-      toast.error("Operação não concluída", { description: msg });
-    }
-  }
-
-  const meioAtual = (doc.meio || "DIGITAL").toUpperCase();
   const candidatosRelacao = acervo.filter((d) => d.id !== doc.id);
 
   return (
@@ -208,7 +173,7 @@ export function SecaoComponentesRelacoesFisico({
           <div>
             <h4 className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-indigo-950">
               <Layers className="h-4 w-4 text-indigo-600" />
-              Componentes Digitais & Anexos deste Protocolo ({componentes.length}) — e-ARQ 2.1.3 / 2.1.19
+              Componentes Digitais & Anexos deste Protocolo ({componentes.length})
             </h4>
             <p className="text-[11px] text-indigo-800">
               Todos os componentes abaixo compõem indivisivelmente o NUP{" "}
@@ -225,9 +190,7 @@ export function SecaoComponentesRelacoesFisico({
               className="gap-1.5 bg-white text-xs text-indigo-900 border-indigo-300 hover:bg-indigo-100"
             >
               <Paperclip className="h-3.5 w-3.5 text-indigo-600" />
-              {meioAtual === "NAO_DIGITAL"
-                ? "Anexar Digitalização (Tornar Híbrido)"
-                : "Adicionar Anexo / Componente Digital"}
+              Adicionar Anexo / Componente Digital
             </Button>
           )}
         </div>
@@ -353,7 +316,7 @@ export function SecaoComponentesRelacoesFisico({
                       <Download className="h-3 w-3" /> Baixar
                     </a>
                   )}
-                  {podeOperar && (comp.ordem > 1 || meioAtual === "HIBRIDO") && (
+                  {podeOperar && comp.ordem > 1 && (
                     <button
                       type="button"
                       onClick={() => excluirComponenteAnexo(comp)}
@@ -488,173 +451,6 @@ export function SecaoComponentesRelacoesFisico({
           </ul>
         )}
       </section>
-
-      {/* C. GUARDA FÍSICA, TOPOGRAFIA E MOVIMENTAÇÃO / EMPRÉSTIMO (e-ARQ 2.4 e 5.5.1 a 5.5.9) */}
-      {(meioAtual !== "DIGITAL" || doc.localizacaoFisica || painelFisico) && (
-        <section className="rounded-xl border border-amber-200 bg-amber-50/40 p-4 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h4 className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-amber-950">
-                <Archive className="h-4 w-4 text-amber-700" />
-                Suporte Físico, Topografia & Empréstimo ({meioAtual}) — e-ARQ 2.4 / 5.5
-              </h4>
-              <p className="text-[11px] text-amber-800">
-                Status de Custódia Física:{" "}
-                <strong>{doc.statusGuardaFisica || "DISPONIVEL_ACERVO"}</strong>
-              </p>
-            </div>
-            {podeOperar && (
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                onClick={() => setPainelFisico((v) => !v)}
-                className="gap-1.5 bg-white text-xs text-amber-950 border-amber-300 hover:bg-amber-100"
-              >
-                <RotateCcw className="h-3.5 w-3.5 text-amber-700" />
-                Registrar Empréstimo / Devolução / Topografia
-              </Button>
-            )}
-          </div>
-
-          <div className="grid gap-3 sm:grid-cols-3 text-xs">
-            <div className="sm:col-span-2">
-              <p className="text-muted-foreground">
-                Localização Física (<code>earq.documento.localizacao</code>)
-              </p>
-              <p className="mt-0.5 flex items-center gap-1 font-medium text-slate-900">
-                <MapPin className="h-3.5 w-3.5 text-amber-700 shrink-0" />
-                {doc.localizacaoFisica || "Não informada"}
-              </p>
-            </div>
-            <div>
-              <p className="text-muted-foreground">Suporte & Quantidade</p>
-              <p className="mt-0.5 font-medium text-slate-900">
-                {doc.suporteFisico || "Papel"}{" "}
-                {doc.quantidadeItensFisicos ? `(${doc.quantidadeItensFisicos})` : ""}
-              </p>
-            </div>
-            {doc.detalheMovimentacaoFisica && (
-              <div className="sm:col-span-3 rounded-lg border border-amber-200 bg-white p-2.5 text-amber-950">
-                <strong>Última Movimentação Física:</strong> {doc.detalheMovimentacaoFisica}
-              </div>
-            )}
-          </div>
-
-          {painelFisico && (
-            <div className="rounded-xl border border-amber-200 bg-white p-3.5 space-y-3">
-              <div className="grid gap-3 sm:grid-cols-2">
-                <div className="space-y-1">
-                  <Label className="text-xs">Operação de Controle Físico (e-ARQ 5.5.3 a 5.5.5)</Label>
-                  <Select
-                    value={acaoFisica}
-                    onValueChange={(v) =>
-                      setAcaoFisica(
-                        v as
-                          | "EMPRESTIMO_CONSULTA"
-                          | "ENVIO_RESTAURACAO"
-                          | "DEVOLUCAO_ACERVO"
-                          | "ATUALIZAR_LOCALIZACAO"
-                      )
-                    }
-                  >
-                    <SelectTrigger className="text-xs">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="EMPRESTIMO_CONSULTA">
-                        Saída Temporária / Empréstimo para Consulta
-                      </SelectItem>
-                      <SelectItem value="ENVIO_RESTAURACAO">
-                        Envio para Conservação / Restauração
-                      </SelectItem>
-                      <SelectItem value="DEVOLUCAO_ACERVO">
-                        Registrar Devolução ao Depósito Físico
-                      </SelectItem>
-                      <SelectItem value="ATUALIZAR_LOCALIZACAO">
-                        Atualizar Endereço Topográfico (Estante/Caixa)
-                      </SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="space-y-1">
-                  <Label className="text-xs">Localização Topográfica Atual</Label>
-                  <Input
-                    value={locFisicaEdit}
-                    onChange={(e) => setLocFisicaEdit(e.target.value)}
-                    placeholder="Ex: Arquivo Central FCJA, Estante 4, Caixa 18"
-                    className="text-xs"
-                  />
-                </div>
-              </div>
-
-              {(acaoFisica === "EMPRESTIMO_CONSULTA" || acaoFisica === "ENVIO_RESTAURACAO") && (
-                <div className="grid gap-3 sm:grid-cols-3">
-                  <div className="space-y-1">
-                    <Label className="text-xs">Solicitante / Responsável</Label>
-                    <Input
-                      value={solicitanteFisico}
-                      onChange={(e) => setSolicitanteFisico(e.target.value)}
-                      placeholder="Nome do pesquisador ou laboratório"
-                      className="text-xs"
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <Label className="text-xs">Finalidade</Label>
-                    <Input
-                      value={finalidadeFisica}
-                      onChange={(e) => setFinalidadeFisica(e.target.value)}
-                      placeholder="Ex: Consulta na sala de leitura / Higienização"
-                      className="text-xs"
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <Label className="text-xs">Previsão de Devolução</Label>
-                    <Input
-                      type="date"
-                      value={prazoDevolucao}
-                      onChange={(e) => setPrazoDevolucao(e.target.value)}
-                      className="text-xs"
-                    />
-                  </div>
-                </div>
-              )}
-
-              <div className="flex justify-end gap-2">
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  onClick={() => setPainelFisico(false)}
-                >
-                  Cancelar
-                </Button>
-                <Button type="button" size="sm" onClick={salvarMovimentacaoFisica}>
-                  Registrar Movimentação Física
-                </Button>
-              </div>
-            </div>
-          )}
-        </section>
-      )}
-
-      {meioAtual === "DIGITAL" && !doc.localizacaoFisica && !painelFisico && podeOperar && (
-        <div className="flex justify-end">
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            onClick={() => {
-              setAcaoFisica("ATUALIZAR_LOCALIZACAO");
-              setPainelFisico(true);
-            }}
-            className="gap-1.5 text-xs text-amber-800 hover:bg-amber-50"
-          >
-            <MapPin className="h-3.5 w-3.5" />
-            Possui matriz em papel/física? Vincular Localização Física (Converter para Híbrido)
-          </Button>
-        </div>
-      )}
     </div>
   );
 }

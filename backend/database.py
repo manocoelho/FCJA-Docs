@@ -69,6 +69,7 @@ from models.pacote_sip import ConfigArchivematicaModel, PacoteSipModel  # noqa: 
 from models.usuario import UsuarioModel  # noqa: E402
 from models.tramitacao import TramitacaoModel  # noqa: E402
 from models.quadro_arranjo import NoQuadroArranjoModel  # noqa: E402
+from models.ordem_digitalizacao import OrdemDigitalizacaoModel  # noqa: E402
 
 
 def iniciar_banco():

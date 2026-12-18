@@ -81,12 +81,19 @@ COLUNAS_NOVAS_DOCUMENTOS = [
     ("software_captura", "VARCHAR(160) DEFAULT ''"),
     ("sistema_operacional_captura", "VARCHAR(100) DEFAULT ''"),
     ("sistema_iluminacao", "VARCHAR(160) DEFAULT 'Iluminação Planetária LED Controlada (Digitalih)'"),
+    ("perfil_quadro2", "VARCHAR(80) DEFAULT ''"),
+    ("data_modificacao_derivada", "VARCHAR(35) DEFAULT ''"),
+    ("responsavel_modificacao_derivada", "VARCHAR(120) DEFAULT ''"),
+    ("software_processamento_imagem", "VARCHAR(160) DEFAULT ''"),
+    ("acesso_fisico_permitido", "VARCHAR(80) DEFAULT 'LIVRE_COM_SUPERVISAO'"),
+    ("observacao_descritiva", "VARCHAR(1000) DEFAULT ''"),
     ("status_cq", "VARCHAR(40) DEFAULT 'PENDENTE_CQ'"),
     ("responsavel_cq", "VARCHAR(100) DEFAULT ''"),
     ("data_cq", "VARCHAR(35) DEFAULT ''"),
     ("conformidade_quadro2", "VARCHAR(40) DEFAULT ''"),
     ("checklist_cq_json", "VARCHAR(4000) DEFAULT '{}'"),
     ("observacoes_cq", "VARCHAR(1000) DEFAULT ''"),
+    ("resolucao_cq", "VARCHAR(1000) DEFAULT ''"),
 ]
 
 COLUNAS_NOVAS_COMPONENTES_DIGITAIS = [

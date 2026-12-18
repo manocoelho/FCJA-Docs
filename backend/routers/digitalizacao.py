@@ -22,8 +22,19 @@ from models.documento import DocumentoModel
 from services.archivematica_service import obter_config_archivematica
 from services.controle_qualidade_service import (
     CRITERIOS_QUADRO5_CQ,
+    PERFIS_QUADRO2_FCJA,
     exportar_planilha_apendice1_cq_xlsx,
+    obter_estatisticas_controle_qualidade,
     registrar_controle_qualidade_documento,
+    registrar_controle_qualidade_lote,
+)
+from services.ordem_digitalizacao_service import (
+    ETAPAS_FLUXOGRAMA_DIGITALIH,
+    SCANNERS_DIGITALIH_OPCOES,
+    atualizar_etapa_ordem_digitalizacao,
+    criar_ordem_digitalizacao,
+    excluir_ordem_digitalizacao,
+    listar_ordens_digitalizacao,
 )
 from services.dip_marca_dagua_service import (
     estampar_imagem_dip_bytes,
@@ -60,9 +71,15 @@ class CapturarLoteBandejaSchema(BaseModel):
     descricaoCodigo: Optional[str] = ""
     descricao: Optional[str] = ""
     autor: Optional[str] = "Fundação Casa de José Américo (FCJA)"
+    redator: Optional[str] = ""
+    originador: Optional[str] = ""
+    destinatario: Optional[str] = ""
+    genero: Optional[str] = ""
+    meio: Optional[str] = "DIGITAL"
     statusDocumento: Optional[str] = "ORIGINAL"
     nivelAcesso: Optional[str] = "OSTENSIVO"
     hipoteseLegal: Optional[str] = ""
+    previsaoDesclassificacao: Optional[str] = ""
     dossieId: Optional[str] = ""
     nomesCustomizados: Optional[Dict[str, str]] = None
     unidadeInformacao: Optional[str] = "ARQUIVO"
@@ -71,10 +88,16 @@ class CapturarLoteBandejaSchema(BaseModel):
     dataDocumentoOriginal: Optional[str] = ""
     localDigitalizacao: Optional[str] = "Laboratório Digitalih / GONGD / GEDA — FCJA"
     pontosAcesso: Optional[str] = ""
+    localizacaoFisica: Optional[str] = ""
+    suporteFisico: Optional[str] = ""
+    quantidadeItensFisicos: Optional[str] = ""
+    acessoFisicoPermitido: Optional[str] = "LIVRE_COM_SUPERVISAO"
+    observacaoDescritiva: Optional[str] = ""
     estadoConservacao: Optional[str] = "Bom"
     direitosAutorais: Optional[str] = "Custódia FCJA — Lei nº 9.610/1998"
     setorOrigem: Optional[str] = ""
     higienizadoDesmetalizado: Optional[bool] = True
+    perfilQuadro2: Optional[str] = ""
     sistemaIluminacao: Optional[str] = "Iluminação Planetária LED Controlada (Digitalih)"
     padronizarNomesCodearq: Optional[bool] = False
 
@@ -83,6 +106,55 @@ class RegistroControleQualidadeSchema(BaseModel):
     statusCq: str = "APROVADO_CQ"
     checklist: Dict[str, str] = {}
     observacoesCq: Optional[str] = ""
+    resolucaoCq: Optional[str] = ""
+
+
+class ControleQualidadeLoteSchema(BaseModel):
+    documentoIds: List[str]
+    statusCq: str = "APROVADO_CQ"
+    observacoesCq: Optional[str] = ""
+    resolucaoCq: Optional[str] = ""
+
+
+class CriarOrdemDigitalizacaoSchema(BaseModel):
+    tituloConjunto: str
+    setorOrigem: Optional[str] = "Arquivo Geral FCJA"
+    solicitante: Optional[str] = ""
+    unidadeInformacao: Optional[str] = "ARQUIVO"
+    arranjoNoId: Optional[str] = ""
+    codearqReferencia: Optional[str] = ""
+    quantidadeItens: Optional[str] = ""
+    suportePredominante: Optional[str] = "Papel / Documentos Avulsos"
+    prioridade: Optional[str] = "NORMAL"
+    criterioPriorizacao: Optional[str] = "Demanda de acesso e valor informacional"
+    localAcomodacao: Optional[str] = "Estante de Entrada — Digitalih (Ordem de chegada)"
+    possuiOrganizacaoPrevia: bool = True
+    higienizadoDesmetalizado: bool = True
+    motivoDevolucaoTriagem: Optional[str] = ""
+    integridadeOriginalVerificada: bool = False
+    scannerSelecionado: Optional[str] = ""
+    perfilQuadro2Planejado: Optional[str] = "TEXTO_IMPRESSO_COR"
+    episVerificados: bool = False
+    maquinarioVerificado: bool = False
+    aplicarOcrDerivadas: bool = True
+    observacoes: Optional[str] = ""
+
+
+class AtualizarEtapaOrdemSchema(BaseModel):
+    statusEtapa: str
+    possuiOrganizacaoPrevia: Optional[bool] = None
+    higienizadoDesmetalizado: Optional[bool] = None
+    motivoDevolucaoTriagem: Optional[str] = None
+    integridadeOriginalVerificada: Optional[bool] = None
+    scannerSelecionado: Optional[str] = None
+    perfilQuadro2Planejado: Optional[str] = None
+    episVerificados: Optional[bool] = None
+    maquinarioVerificado: Optional[bool] = None
+    aplicarOcrDerivadas: Optional[bool] = None
+    integridadeDevolucaoConferida: Optional[bool] = None
+    recebidoDevolucaoPor: Optional[str] = None
+    observacoes: Optional[str] = None
+    notaEtapa: Optional[str] = ""
 
 
 def _limpar_pasta(texto: str) -> str:
@@ -519,8 +591,128 @@ def salvar_controle_qualidade_documento(
             observacoes_cq=dados.observacoesCq or "",
             usuario_responsavel=agente["nome"],
             ip_origem=ip,
+            resolucao_cq=dados.resolucaoCq or "",
         )
         return {"sucesso": True, **res}
+
+
+@router.get("/api/digitalizacao/quadro2/perfis")
+def listar_perfis_quadro2_fcja():
+    """Retorna os 11 perfis oficiais do Quadro 2 (págs. 15–16 das Diretrizes de Digitalização FCJA)."""
+    return {"perfis": PERFIS_QUADRO2_FCJA}
+
+
+@router.get("/api/digitalizacao/controle-qualidade/estatisticas")
+def obter_metricas_cq_melhoria_continua():
+    """Retorna indicadores de Controle de Qualidade e ranking de não conformidades do Quadro 5 (Seção 6, pág. 20)."""
+    with database.SessionLocal() as db:
+        return obter_estatisticas_controle_qualidade(db)
+
+
+@router.post("/api/digitalizacao/controle-qualidade/lote")
+def aplicar_controle_qualidade_em_lote(
+    dados: ControleQualidadeLoteSchema,
+    authorization: Optional[str] = Header(None),
+    request: Request = None,
+):
+    """Aplica Controle de Qualidade em lote ou sobre amostra estatística (Seção 6, pág. 20)."""
+    agente = extrair_agente_requisicao(authorization=authorization, papel_fallback="arquivista")
+    exigir_papeis(agente, {"auxiliar", "arquivista", "admin"}, "Controle de Qualidade em Lote (Quadro 5 FCJA)")
+    ip = request.client.host if (request and request.client) else "127.0.0.1"
+    with database.SessionLocal() as db:
+        try:
+            return registrar_controle_qualidade_lote(
+                db=db,
+                documento_ids=dados.documentoIds,
+                status_cq=dados.statusCq,
+                observacoes_cq=dados.observacoesCq or "",
+                resolucao_cq=dados.resolucaoCq or "",
+                usuario_responsavel=agente["nome"],
+                ip_origem=ip,
+            )
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+
+
+@router.get("/api/digitalizacao/ordens")
+def listar_ordens_digitalih(status_etapa: Optional[str] = Query("")):
+    """Lista as Ordens / Solicitações de Digitalização no Laboratório Digitalih (Quadro 1 & Figura 1)."""
+    with database.SessionLocal() as db:
+        return listar_ordens_digitalizacao(db, status_etapa=status_etapa or "")
+
+
+@router.post("/api/digitalizacao/ordens")
+def registrar_ordem_digitalih(
+    dados: CriarOrdemDigitalizacaoSchema,
+    authorization: Optional[str] = Header(None),
+    request: Request = None,
+):
+    """Registra um novo Formulário de Solicitação e Recebimento de Digitalização no Digitalih (Quadro 1)."""
+    agente = extrair_agente_requisicao(authorization=authorization, papel_fallback="arquivista")
+    exigir_papeis(agente, {"auxiliar", "arquivista", "admin"}, "Registro de Ordem de Digitalização (Quadro 1)")
+    ip = request.client.host if (request and request.client) else "127.0.0.1"
+    with database.SessionLocal() as db:
+        try:
+            ordem = criar_ordem_digitalizacao(
+                db=db,
+                dados=dados.model_dump(),
+                usuario_responsavel=agente["nome"],
+                papel_usuario=agente["papel"],
+                ip_origem=ip,
+            )
+            return {"sucesso": True, "ordem": ordem}
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+
+
+@router.put("/api/digitalizacao/ordens/{ordem_id}/etapa")
+def atualizar_etapa_ordem_digitalih(
+    ordem_id: str,
+    dados: AtualizarEtapaOrdemSchema,
+    authorization: Optional[str] = Header(None),
+    request: Request = None,
+):
+    """Atualiza etapa do fluxograma (Figura 1) e checklists de preparo/EPI/maquinário/devolução (Quadro 1)."""
+    agente = extrair_agente_requisicao(authorization=authorization, papel_fallback="arquivista")
+    exigir_papeis(agente, {"auxiliar", "arquivista", "admin"}, "Atualização de Etapa de Digitalização (Quadro 1)")
+    ip = request.client.host if (request and request.client) else "127.0.0.1"
+    payload = {k: v for k, v in dados.model_dump().items() if v is not None}
+    with database.SessionLocal() as db:
+        try:
+            ordem = atualizar_etapa_ordem_digitalizacao(
+                db=db,
+                ordem_id=ordem_id,
+                dados=payload,
+                usuario_responsavel=agente["nome"],
+                papel_usuario=agente["papel"],
+                ip_origem=ip,
+            )
+            return {"sucesso": True, "ordem": ordem}
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+
+
+@router.delete("/api/digitalizacao/ordens/{ordem_id}")
+def remover_ordem_digitalih(
+    ordem_id: str,
+    authorization: Optional[str] = Header(None),
+    request: Request = None,
+):
+    """Exclui uma ordem de digitalização (somente Arquivista ou Administrador)."""
+    agente = extrair_agente_requisicao(authorization=authorization, papel_fallback="arquivista")
+    exigir_papeis(agente, {"arquivista", "admin"}, "Exclusão de Ordem de Digitalização")
+    ip = request.client.host if (request and request.client) else "127.0.0.1"
+    with database.SessionLocal() as db:
+        ok = excluir_ordem_digitalizacao(
+            db=db,
+            ordem_id=ordem_id,
+            usuario_responsavel=agente["nome"],
+            papel_usuario=agente["papel"],
+            ip_origem=ip,
+        )
+        if not ok:
+            raise HTTPException(status_code=404, detail="Ordem de digitalização não encontrada.")
+        return {"sucesso": True}
 
 
 @router.get("/api/digitalizacao/controle-qualidade/exportar-apendice1")

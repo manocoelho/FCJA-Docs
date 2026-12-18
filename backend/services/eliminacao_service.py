@@ -33,6 +33,12 @@ def _gerar_numero_termo(db: Session, ano: int) -> str:
             sufixo = num[len(prefixo) :]
             if sufixo.isdigit():
                 maior = max(maior, int(sufixo))
+    # Considera também termos já adicionados na mesma sessão/transação (eliminação em lote com autoflush=False)
+    for obj in db.new:
+        if isinstance(obj, TermoEliminacaoModel) and obj.numero_termo and obj.numero_termo.startswith(prefixo):
+            sufixo = obj.numero_termo[len(prefixo) :]
+            if sufixo.isdigit():
+                maior = max(maior, int(sufixo))
     return f"{prefixo}{maior + 1:04d}"
 
 
@@ -177,6 +183,7 @@ def executar_eliminacao_controlada(
         timestamp_iso=agora.isoformat(),
     )
     db.add(termo)
+    db.flush()
 
     if os.path.exists(caminho_fisico):
         try:

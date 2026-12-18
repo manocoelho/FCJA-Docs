@@ -101,6 +101,18 @@ export interface PayloadCapturaBandeja {
   higienizadoDesmetalizado?: boolean;
   sistemaIluminacao?: string;
   padronizarNomesCodearq?: boolean;
+  redator?: string;
+  originador?: string;
+  destinatario?: string;
+  genero?: string;
+  meio?: string;
+  previsaoDesclassificacao?: string;
+  localizacaoFisica?: string;
+  suporteFisico?: string;
+  quantidadeItensFisicos?: string;
+  acessoFisicoPermitido?: string;
+  observacaoDescritiva?: string;
+  perfilQuadro2?: string;
 }
 
 export function urlMiniaturaItemBandeja(itemId: string): string {

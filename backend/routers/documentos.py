@@ -20,7 +20,6 @@ from schemas.documento_schema import (
     AssinaturaEletronicaSchema,
     DocUpdateSchema,
     EliminacaoLoteSchema,
-    MovimentacaoFisicaSchema,
     ReclassificacaoDocumentoSchema,
     RegistroAcessoDocumentoSchema,
     RelacaoDocumentoSchema,
@@ -34,10 +33,8 @@ from services.assinatura_versao_lgpd_service import (
 )
 from services.componentes_fisico_service import (
     adicionar_componente_digital_documento,
-    capturar_documento_fisico_ou_hibrido,
     listar_componentes_documento,
     parse_relacoes_documento,
-    registrar_movimentacao_fisica_documento,
     remover_componente_digital_anexo,
     remover_relacao_entre_documentos,
     serializar_componente,
@@ -205,12 +202,19 @@ def listar_documentos(request: Request = None):
                 "softwareCaptura": getattr(doc, "software_captura", "") or "",
                 "sistemaOperacionalCaptura": getattr(doc, "sistema_operacional_captura", "") or "",
                 "sistemaIluminacao": getattr(doc, "sistema_iluminacao", "") or "",
+                "perfilQuadro2": getattr(doc, "perfil_quadro2", "") or "",
+                "dataModificacaoDerivada": getattr(doc, "data_modificacao_derivada", "") or "",
+                "responsavelModificacaoDerivada": getattr(doc, "responsavel_modificacao_derivada", "") or "",
+                "softwareProcessamentoImagem": getattr(doc, "software_processamento_imagem", "") or "",
+                "acessoFisicoPermitido": getattr(doc, "acesso_fisico_permitido", "LIVRE_COM_SUPERVISAO") or "LIVRE_COM_SUPERVISAO",
+                "observacaoDescritiva": getattr(doc, "observacao_descritiva", "") or "",
                 "statusCq": getattr(doc, "status_cq", "PENDENTE_CQ") or "PENDENTE_CQ",
                 "responsavelCq": getattr(doc, "responsavel_cq", "") or "",
                 "dataCq": getattr(doc, "data_cq", "") or "",
                 "conformidadeQuadro2": getattr(doc, "conformidade_quadro2", "") or "",
                 "checklistCq": obter_checklist_padrao_documento(doc),
                 "observacoesCq": getattr(doc, "observacoes_cq", "") or "",
+                "resolucaoCq": getattr(doc, "resolucao_cq", "") or "",
             })
 
     return documentos_formatados
@@ -234,10 +238,12 @@ def upload_documento(
     redator: str = Form(""),
     originador: str = Form(""),
     destinatario: str = Form(""),
+    genero: str = Form(""),
     status_documento: str = Form("ORIGINAL"),
     meio: str = Form("DIGITAL"),
     nivel_acesso: str = Form("OSTENSIVO"),
     hipotese_legal: str = Form(""),
+    previsao_desclassificacao: str = Form(""),
     origem_captura: str = Form("UPLOAD_WEB"),
     unidade_informacao: str = Form("ARQUIVO"),
     arranjo_no_id: str = Form(""),
@@ -250,6 +256,12 @@ def upload_documento(
     setor_origem: str = Form(""),
     higienizado_desmetalizado: int = Form(1),
     sistema_iluminacao: str = Form("Iluminação Planetária LED Controlada (Digitalih)"),
+    perfil_quadro2: str = Form(""),
+    localizacao_fisica: str = Form(""),
+    suporte_fisico: str = Form(""),
+    quantidade_itens_fisicos: str = Form(""),
+    acesso_fisico_permitido: str = Form("LIVRE_COM_SUPERVISAO"),
+    observacao_descritiva: str = Form(""),
     usuario_responsavel: str = Form("sistema"),
     papel_usuario: str = Form(""),
     authorization: Optional[str] = Header(None),
@@ -276,15 +288,19 @@ def upload_documento(
 
     tamanho_bytes = os.path.getsize(caminho_fisico)
     hash_sha256 = calcular_hash_sha256(caminho_fisico)
-    formato_mime, genero_doc = identificar_formato_e_genero(caminho_fisico, ext)
-    metro = calcular_dimensoes_fisicas_arquivo(caminho_fisico, ext=ext)
+    formato_mime, genero_detectado = identificar_formato_e_genero(caminho_fisico, ext)
+    genero_doc = (genero or "").strip() or genero_detectado
+    ext_arquivo_real = os.path.splitext(nome_limpo)[1].lower().lstrip(".") or ext
+    metro = calcular_dimensoes_fisicas_arquivo(caminho_fisico, ext=ext_arquivo_real)
     aval_q2 = avaliar_conformidade_quadro2(
-        ext=ext,
+        ext=ext_arquivo_real,
         categoria=categoria,
         suporte_fisico="",
         resolucao_dpi=int(metro.get("resolucaoDpi") or 0),
         compressao_matriz=str(metro.get("compressaoMatriz") or ""),
         modo_cor=str(metro.get("modoCor") or ""),
+        perfil_quadro2=(perfil_quadro2 or "").strip(),
+        profundidade_cor=str(metro.get("profundidadeCor") or ""),
     )
     so_atual = f"{platform.system()} {platform.release()}".strip()
 
@@ -391,6 +407,7 @@ def upload_documento(
             destinacao_prevista=calc_ttd["destinacao_prevista"],
             nivel_acesso=nivel_acesso or "OSTENSIVO",
             hipotese_legal=hipotese_legal or "",
+            previsao_desclassificacao=(previsao_desclassificacao or "").strip()[:40],
             formato_mime=formato_mime,
             hash_sha256=hash_sha256,
             fixidade_verificada=1,
@@ -415,6 +432,10 @@ def upload_documento(
             direitos_autorais=(direitos_autorais or "Custódia FCJA — Lei nº 9.610/1998").strip(),
             setor_origem=(setor_origem or "").strip(),
             higienizado_desmetalizado=1 if higienizado_desmetalizado else 0,
+            localizacao_fisica=(localizacao_fisica or "").strip()[:500],
+            suporte_fisico=(suporte_fisico or "").strip()[:120],
+            quantidade_itens_fisicos=(quantidade_itens_fisicos or "").strip()[:80],
+            perfil_quadro2=str(aval_q2.get("codigoPerfilQuadro2") or perfil_quadro2 or "").strip()[:80],
             profundidade_cor=str(metro.get("profundidadeCor") or ""),
             modo_cor=str(metro.get("modoCor") or ""),
             compressao_matriz=str(metro.get("compressaoMatriz") or ""),
@@ -422,6 +443,8 @@ def upload_documento(
             software_captura=str(metro.get("softwareCaptura") or "Estação Web SIGAD FCJA"),
             sistema_operacional_captura=so_atual,
             sistema_iluminacao=(sistema_iluminacao or "").strip(),
+            acesso_fisico_permitido=(acesso_fisico_permitido or "LIVRE_COM_SUPERVISAO").strip()[:80],
+            observacao_descritiva=(observacao_descritiva or "").strip()[:1000],
             status_cq="PENDENTE_CQ",
             conformidade_quadro2=aval_q2["status"],
         )
@@ -536,6 +559,10 @@ def upload_documento(
         "softwareCaptura": str(metro.get("softwareCaptura") or "Estação Web SIGAD FCJA"),
         "sistemaOperacionalCaptura": so_atual,
         "sistemaIluminacao": (sistema_iluminacao or "").strip(),
+        "localizacaoFisica": (localizacao_fisica or "").strip()[:500],
+        "perfilQuadro2": str(aval_q2.get("codigoPerfilQuadro2") or perfil_quadro2 or "").strip()[:80],
+        "acessoFisicoPermitido": (acesso_fisico_permitido or "LIVRE_COM_SUPERVISAO").strip()[:80],
+        "observacaoDescritiva": (observacao_descritiva or "").strip()[:1000],
         "statusCq": "PENDENTE_CQ",
         "conformidadeQuadro2": aval_q2["status"],
     }
@@ -598,7 +625,7 @@ def eliminar_documentos_lote(
     termos_gerados = []
 
     with database.SessionLocal() as db:
-        for doc_id in dados.ids_documentos:
+        for doc_id in dict.fromkeys(dados.ids_documentos):
             doc = db.query(DocumentoModel).filter(DocumentoModel.id == doc_id).first()
             if not doc:
                 continue
@@ -667,24 +694,129 @@ def atualizar_documento(
         if doc.url or (doc.meio or "DIGITAL").upper() != "NAO_DIGITAL":
             doc.url = url_nova
 
+        if dados.sigla is not None:
+            doc.sigla = dados.sigla.strip()[:100]
         if dados.descricao is not None:
-            doc.descricao = dados.descricao.strip()
+            doc.descricao = dados.descricao.strip()[:2000]
         if dados.autor is not None:
-            doc.autor = dados.autor
+            doc.autor = dados.autor.strip()[:255]
+        if dados.redator is not None:
+            doc.redator = dados.redator.strip()[:255]
+        if dados.originador is not None:
+            doc.originador = dados.originador.strip()[:255]
+        if dados.destinatario is not None:
+            doc.destinatario = dados.destinatario.strip()[:255]
+        if dados.genero is not None:
+            doc.genero = dados.genero.strip()[:100]
         if dados.status_documento is not None:
             doc.status_documento = dados.status_documento
+        if dados.meio is not None:
+            doc.meio = dados.meio.strip()[:50]
         if dados.nivel_acesso is not None:
             doc.nivel_acesso = dados.nivel_acesso
         if dados.hipotese_legal is not None:
-            doc.hipotese_legal = dados.hipotese_legal
+            doc.hipotese_legal = dados.hipotese_legal.strip()[:255]
         if dados.previsao_desclassificacao is not None:
-            doc.previsao_desclassificacao = dados.previsao_desclassificacao
+            doc.previsao_desclassificacao = dados.previsao_desclassificacao.strip()[:40]
+        if dados.tipo_atividade is not None:
+            doc.tipo_atividade = dados.tipo_atividade.strip()[:50]
+        if dados.codigo_classificacao is not None:
+            doc.codigo_classificacao = dados.codigo_classificacao.strip()[:50]
+        if dados.descricao_codigo is not None:
+            doc.descricao_codigo = dados.descricao_codigo.strip()[:255]
+        if dados.unidade_informacao is not None:
+            doc.unidade_informacao = dados.unidade_informacao.strip()[:40]
+        if dados.nivel_descricao is not None:
+            doc.nivel_descricao = dados.nivel_descricao.strip()[:40]
+        if dados.data_documento_original is not None:
+            doc.data_documento_original = dados.data_documento_original.strip()[:80]
+        if dados.pontos_acesso is not None:
+            doc.pontos_acesso = dados.pontos_acesso.strip()[:500]
         if dados.localizacao_fisica is not None:
-            doc.localizacao_fisica = dados.localizacao_fisica.strip()
+            doc.localizacao_fisica = dados.localizacao_fisica.strip()[:500]
         if dados.suporte_fisico is not None:
-            doc.suporte_fisico = dados.suporte_fisico.strip()
+            doc.suporte_fisico = dados.suporte_fisico.strip()[:120]
         if dados.quantidade_itens_fisicos is not None:
-            doc.quantidade_itens_fisicos = dados.quantidade_itens_fisicos.strip()
+            doc.quantidade_itens_fisicos = dados.quantidade_itens_fisicos.strip()[:80]
+        if dados.acesso_fisico_permitido is not None:
+            doc.acesso_fisico_permitido = dados.acesso_fisico_permitido.strip()[:80]
+        if dados.estado_conservacao is not None:
+            doc.estado_conservacao = dados.estado_conservacao.strip()[:160]
+        if dados.higienizado_desmetalizado is not None:
+            doc.higienizado_desmetalizado = 1 if dados.higienizado_desmetalizado else 0
+        if dados.direitos_autorais is not None:
+            doc.direitos_autorais = dados.direitos_autorais.strip()[:255]
+        if dados.local_digitalizacao is not None:
+            doc.local_digitalizacao = dados.local_digitalizacao.strip()[:255]
+        if dados.setor_origem is not None:
+            doc.setor_origem = dados.setor_origem.strip()[:160]
+        if dados.observacao_descritiva is not None:
+            doc.observacao_descritiva = dados.observacao_descritiva.strip()[:1000]
+        if dados.sistema_iluminacao is not None:
+            doc.sistema_iluminacao = dados.sistema_iluminacao.strip()[:160]
+        if dados.software_captura is not None:
+            doc.software_captura = dados.software_captura.strip()[:160]
+        if dados.software_processamento_imagem is not None:
+            doc.software_processamento_imagem = dados.software_processamento_imagem.strip()[:160]
+
+        # Vínculo com Dossiê / Processo (Unidade de Arquivamento)
+        if dados.dossie_id is not None:
+            d_limpo = dados.dossie_id.strip()
+            if not d_limpo or d_limpo in ("AVULSO", "NaN", "null", "None"):
+                doc.dossie_id = ""
+                doc.codigo_dossie = ""
+            else:
+                dossie_vinc = (
+                    db.query(UnidadeArquivamentoModel)
+                    .filter(UnidadeArquivamentoModel.id == d_limpo)
+                    .first()
+                )
+                if dossie_vinc:
+                    doc.dossie_id = dossie_vinc.id
+                    doc.codigo_dossie = dossie_vinc.codigo_dossie or ""
+
+        # Vínculo com Quadro de Arranjo Multinível NOBRADE
+        if dados.arranjo_no_id is not None:
+            a_limpo = dados.arranjo_no_id.strip()
+            if not a_limpo or a_limpo in ("NENHUM", "null", "None"):
+                doc.arranjo_no_id = ""
+                doc.caminho_arranjo = ""
+            else:
+                no_arr = (
+                    db.query(NoQuadroArranjoModel)
+                    .filter(NoQuadroArranjoModel.id == a_limpo)
+                    .first()
+                )
+                if no_arr:
+                    doc.arranjo_no_id = no_arr.id
+                    doc.codearq_referencia = no_arr.codearq_completo or ""
+                    doc.caminho_arranjo = no_arr.caminho_hierarquico or ""
+                    doc.unidade_informacao = no_arr.unidade_informacao or doc.unidade_informacao
+                    if not dados.codigo_classificacao:
+                        doc.codigo_classificacao = (no_arr.codearq_completo or "")[:50]
+                    if not dados.descricao_codigo:
+                        doc.descricao_codigo = (no_arr.caminho_hierarquico or "")[:255]
+
+        # Reavalia conformidade do Quadro 2 se o perfil de matriz foi alterado
+        if dados.perfil_quadro2 is not None:
+            doc.perfil_quadro2 = dados.perfil_quadro2.strip()[:80]
+            ext_real_doc = os.path.splitext(doc.nome or "")[1].lower().lstrip(".") or (doc.ext or "")
+            aval_q2_upd = avaliar_conformidade_quadro2(
+                ext=ext_real_doc,
+                categoria=doc.categoria or "",
+                suporte_fisico=doc.suporte_fisico or "",
+                resolucao_dpi=int(doc.resolucao_dpi or 0),
+                compressao_matriz=doc.compressao_matriz or "",
+                modo_cor=doc.modo_cor or "",
+                perfil_quadro2=doc.perfil_quadro2 or "",
+                profundidade_cor=doc.profundidade_cor or "",
+            )
+            doc.conformidade_quadro2 = aval_q2_upd["status"]
+
+        conformidade_q2_final = doc.conformidade_quadro2 or ""
+        codearq_final_resp = doc.codearq_referencia or ""
+        caminho_arranjo_resp = doc.caminho_arranjo or ""
+        codigo_dossie_resp = doc.codigo_dossie or ""
 
         comp = (
             db.query(ComponenteDigitalModel)
@@ -718,7 +850,14 @@ def atualizar_documento(
 
         db.commit()
 
-    return {"mensagem": "Documento atualizado com sucesso", "url": url_nova}
+    return {
+        "mensagem": "Documento atualizado com sucesso",
+        "url": url_nova,
+        "conformidadeQuadro2": conformidade_q2_final,
+        "codearqReferencia": codearq_final_resp,
+        "caminhoArranjo": caminho_arranjo_resp,
+        "codigoDossie": codigo_dossie_resp,
+    }
 
 
 @router.post("/api/documentos/{doc_id}/alterar-sigilo")
@@ -1344,112 +1483,6 @@ def delete_relacao_documento(
             db=db,
             doc_origem_id=doc_id,
             doc_alvo_id=alvo_id,
-            usuario_responsavel=agente["nome"],
-            papel_usuario=agente["papel"],
-            ip_origem=ip_cliente,
-        )
-
-
-@router.post("/api/documentos/fisico-hibrido")
-def post_capturar_documento_fisico_hibrido(
-    nome: str = Form(...),
-    meio: str = Form("NAO_DIGITAL"),
-    localizacao_fisica: str = Form(...),
-    suporte_fisico: str = Form("Papel"),
-    quantidade_itens_fisicos: str = Form("1 item físico"),
-    tipo_atividade: str = Form("Atividade-Fim"),
-    codigo_classificacao: str = Form("FIM.100.01.001"),
-    descricao_codigo: str = Form(""),
-    descricao: str = Form(""),
-    categoria: str = Form("Manuscrito / Documento Físico"),
-    genero: str = Form("Textual"),
-    ano: int = Form(2026),
-    nucleo: str = Form(...),
-    sigla: str = Form(""),
-    dossie_id: str = Form(""),
-    autor: str = Form("Fundação Casa de José Américo (FCJA)"),
-    status_documento: str = Form("ORIGINAL"),
-    nivel_acesso: str = Form("OSTENSIVO"),
-    hipotese_legal: str = Form(""),
-    file: Optional[UploadFile] = File(None),
-    authorization: Optional[str] = Header(None),
-    request: Request = None,
-):
-    """
-    Requisitos Obrigatórios e-ARQ Brasil v2 (2.4.1 a 2.4.4, 3.4.1 a 3.4.3 e 5.5.1):
-    Captura no SIGAD um documento Não Digital (físico, sem binário) ou Híbrido (físico + digital),
-    gerando NUP, classificação PCD, temporalidade TTD e topografia física obrigatória.
-    """
-    agente = extrair_agente_requisicao(authorization=authorization, papel_fallback="arquivista")
-    exigir_papeis(
-        agente,
-        {"auxiliar", "arquivista", "admin"},
-        "Captura de Documento Não Digital (Físico) ou Híbrido (e-ARQ 2.4 / 5.5)",
-    )
-    base_atual = get_base_url(request)
-    ip_cliente = get_ip_cliente(request)
-
-    with database.SessionLocal() as db:
-        return capturar_documento_fisico_ou_hibrido(
-            db=db,
-            dados={
-                "nome": nome,
-                "meio": meio,
-                "localizacao_fisica": localizacao_fisica,
-                "suporte_fisico": suporte_fisico,
-                "quantidade_itens_fisicos": quantidade_itens_fisicos,
-                "tipo_atividade": tipo_atividade,
-                "codigo_classificacao": codigo_classificacao,
-                "descricao_codigo": descricao_codigo,
-                "descricao": descricao,
-                "categoria": categoria,
-                "genero": genero,
-                "ano": ano,
-                "nucleo": nucleo,
-                "sigla": sigla,
-                "dossie_id": dossie_id,
-                "autor": autor,
-                "status_documento": status_documento,
-                "nivel_acesso": nivel_acesso,
-                "hipotese_legal": hipotese_legal,
-            },
-            upload_file=file,
-            pasta_arquivos=database.PASTA_ARQUIVOS,
-            base_url=base_atual,
-            usuario_responsavel=agente["nome"],
-            papel_usuario=agente["papel"],
-            ip_origem=ip_cliente,
-        )
-
-
-@router.post("/api/documentos/{doc_id}/movimentacao-fisica")
-def post_movimentacao_fisica_documento(
-    doc_id: str,
-    dados: MovimentacaoFisicaSchema,
-    authorization: Optional[str] = Header(None),
-    request: Request = None,
-):
-    agente = extrair_agente_requisicao(authorization=authorization, papel_fallback="arquivista")
-    exigir_papeis(
-        agente,
-        {"auxiliar", "arquivista", "admin"},
-        "Controle de Localização e Empréstimo de Acervo Físico/Híbrido (e-ARQ 5.5.3)",
-    )
-    ip_cliente = get_ip_cliente(request)
-
-    with database.SessionLocal() as db:
-        doc = db.query(DocumentoModel).filter(DocumentoModel.id == doc_id).first()
-        if not doc:
-            raise HTTPException(status_code=404, detail="Documento não encontrado")
-
-        return registrar_movimentacao_fisica_documento(
-            db=db,
-            doc=doc,
-            acao=dados.acao,
-            localizacao_fisica=dados.localizacao_fisica,
-            solicitante=dados.solicitante,
-            finalidade=dados.finalidade,
-            prazo_devolucao=dados.prazo_devolucao,
             usuario_responsavel=agente["nome"],
             papel_usuario=agente["papel"],
             ip_origem=ip_cliente,

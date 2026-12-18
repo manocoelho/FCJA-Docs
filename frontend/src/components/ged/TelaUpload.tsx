@@ -8,14 +8,17 @@ import {
   CheckCircle2,
   CloudUpload,
   FileSpreadsheet,
+  FileText,
   FolderKanban,
   FolderTree,
+  GitBranch,
   Hash,
   Layers,
   Lock,
   PencilLine,
   Plus,
   Search,
+  Sliders,
   SlidersHorizontal,
   Sparkles,
   Wand2,
@@ -46,8 +49,13 @@ import {
   ModalConfirmacaoAcaoSigad,
   useConfirmacaoSigad,
 } from "@/components/ged/ModalConfirmacaoAcaoSigad";
-import { ModalCapturaFisicoHibrido } from "@/components/ged/ModalCapturaFisicoHibrido";
+import { PainelDigitalihWorkflowCq } from "@/components/ged/PainelDigitalihWorkflowCq";
 import { BandejaDigitalizadoras } from "@/components/ged/BandejaDigitalizadoras";
+import {
+  ACESSO_FISICO_OPCOES,
+  PERFIS_QUADRO2_FALLBACK,
+  SISTEMAS_ILUMINACAO_OPCOES,
+} from "@/lib/digitalih-workflow-api";
 import {
   capturarLoteBandejaNoSigad,
   type ItemBandejaScanner,
@@ -60,6 +68,7 @@ import {
   STATUS_DOCUMENTO_OPCOES,
   NIVEIS_ACESSO_OPCOES,
   CLASSES_FIM_PADRAO,
+  SUPORTES_FISICOS_OPCOES,
   type Doc,
 } from "@/components/ged/data";
 import { TIPOLOGIAS_MEIO } from "@/components/ged/codigos";
@@ -211,6 +220,32 @@ export function TelaUpload({
 
   // Busca rápida para a tabela de Gerenciamento do Acervo
   const [buscaAcervo, setBuscaAcervo] = useState("");
+  const [modalDigitalih, setModalDigitalih] = useState(false);
+  const [abaCaptura, setAbaCaptura] = useState<"identificacao" | "arranjo" | "acesso" | "digitalih">(
+    "identificacao"
+  );
+  // Campos unificados espelhados com ModalEditarMetadadosDoc (4 Abas)
+  const [cadRedator, setCadRedator] = useState("");
+  const [cadOriginador, setCadOriginador] = useState("");
+  const [cadDestinatario, setCadDestinatario] = useState("");
+  const [cadGenero, setCadGenero] = useState("Textual");
+  const [cadMeio, setCadMeio] = useState("DIGITAL");
+  const [cadNivelDescricao, setCadNivelDescricao] = useState("Item");
+  const [cadPrevisaoDesclassificacao, setCadPrevisaoDesclassificacao] = useState("");
+  const [cadDireitosAutorais, setCadDireitosAutorais] = useState("Custódia FCJA — Lei nº 9.610/1998");
+  const [cadSuporteFisico, setCadSuporteFisico] = useState("");
+  const [cadQuantidadeItensFisicos, setCadQuantidadeItensFisicos] = useState("");
+  const [cadObservacaoDescritiva, setCadObservacaoDescritiva] = useState("");
+  const [cadSetorOrigem, setCadSetorOrigem] = useState("");
+  const [cadLocalDigitalizacao, setCadLocalDigitalizacao] = useState(
+    "Laboratório Digitalih / GONGD / GEDA — FCJA"
+  );
+  const [cadPerfilQuadro2, setCadPerfilQuadro2] = useState("TEXTO_IMPRESSO_COR");
+  const [cadSistemaIluminacao, setCadSistemaIluminacao] = useState<string>(
+    SISTEMAS_ILUMINACAO_OPCOES[0]
+  );
+  const [cadLocalizacaoFisica, setCadLocalizacaoFisica] = useState("");
+  const [cadAcessoFisico, setCadAcessoFisico] = useState("LIVRE_COM_SUPERVISAO");
 
   useEffect(() => {
     buscarClassesPcd("Atividade-Fim")
@@ -261,7 +296,6 @@ export function TelaUpload({
 
   const [filtrosUpload, setFiltrosUpload] = useState<Filtros>(INICIAL);
   const [modalFiltrosUpload, setModalFiltrosUpload] = useState(false);
-  const [modalFisicoHibrido, setModalFisicoHibrido] = useState(false);
   const [agruparComoDocumentoComposto, setAgruparComoDocumentoComposto] = useState(false);
 
   // Estados da Bandeja Unificada das Digitalizadoras (OmniScan 12, BookTEK 5, CZUR)
@@ -593,12 +627,28 @@ export function TelaUpload({
               ? "ADMINISTRATIVO_APEPB"
               : "ARQUIVO",
           arranjoNoId: modoClassificacao === "ARRANJO_FCJA" ? arranjoNoIdSel : "",
-          nivelDescricao: "Item",
+          nivelDescricao: cadNivelDescricao,
           dataDocumentoOriginal: cadDataDocOriginal.trim() || String(anoCapturaSelecionado),
           pontosAcesso: cadPontosAcesso.trim() || "000",
           estadoConservacao: cadEstadoConservacao,
           higienizadoDesmetalizado: cadHigienizado,
           padronizarNomesCodearq,
+          redator: cadRedator.trim(),
+          originador: cadOriginador.trim(),
+          destinatario: cadDestinatario.trim(),
+          genero: cadGenero,
+          meio: cadMeio,
+          previsaoDesclassificacao: cadNivelAcesso !== "OSTENSIVO" ? cadPrevisaoDesclassificacao.trim() : "",
+          direitosAutorais: cadDireitosAutorais.trim(),
+          localDigitalizacao: cadLocalDigitalizacao.trim(),
+          setorOrigem: cadSetorOrigem.trim(),
+          localizacaoFisica: cadLocalizacaoFisica.trim(),
+          suporteFisico: cadSuporteFisico.trim(),
+          quantidadeItensFisicos: cadQuantidadeItensFisicos.trim(),
+          acessoFisicoPermitido: cadAcessoFisico,
+          observacaoDescritiva: cadObservacaoDescritiva.trim(),
+          perfilQuadro2: cadPerfilQuadro2,
+          sistemaIluminacao: cadSistemaIluminacao,
         });
         todosCriados.push(...respScanner.documentos);
         if (compostoAtivo && respScanner.documentos[0]) {
@@ -682,6 +732,26 @@ export function TelaUpload({
           formData.append("pontos_acesso", cadPontosAcesso.trim() || "000");
           formData.append("estado_conservacao", cadEstadoConservacao);
           formData.append("higienizado_desmetalizado", cadHigienizado ? "1" : "0");
+          formData.append("redator", cadRedator.trim());
+          formData.append("originador", cadOriginador.trim());
+          formData.append("destinatario", cadDestinatario.trim());
+          formData.append("genero", cadGenero);
+          formData.append("meio", cadMeio);
+          formData.append("nivel_descricao", cadNivelDescricao);
+          formData.append(
+            "previsao_desclassificacao",
+            principal.nivelAcesso !== "OSTENSIVO" ? cadPrevisaoDesclassificacao.trim() : ""
+          );
+          formData.append("direitos_autorais", cadDireitosAutorais.trim());
+          formData.append("local_digitalizacao", cadLocalDigitalizacao.trim());
+          formData.append("setor_origem", cadSetorOrigem.trim());
+          formData.append("perfil_quadro2", cadPerfilQuadro2);
+          formData.append("sistema_iluminacao", cadSistemaIluminacao);
+          formData.append("localizacao_fisica", cadLocalizacaoFisica.trim());
+          formData.append("suporte_fisico", cadSuporteFisico.trim());
+          formData.append("quantidade_itens_fisicos", cadQuantidadeItensFisicos.trim());
+          formData.append("acesso_fisico_permitido", cadAcessoFisico);
+          formData.append("observacao_descritiva", cadObservacaoDescritiva.trim());
           formData.append("usuario_responsavel", usuarioLogado || "sistema");
           formData.append("papel_usuario", usuarioPapel || "");
 
@@ -781,6 +851,26 @@ export function TelaUpload({
             formData.append("pontos_acesso", cadPontosAcesso.trim() || "000");
             formData.append("estado_conservacao", cadEstadoConservacao);
             formData.append("higienizado_desmetalizado", cadHigienizado ? "1" : "0");
+            formData.append("redator", cadRedator.trim());
+            formData.append("originador", cadOriginador.trim());
+            formData.append("destinatario", cadDestinatario.trim());
+            formData.append("genero", cadGenero);
+            formData.append("meio", cadMeio);
+            formData.append("nivel_descricao", cadNivelDescricao);
+            formData.append(
+              "previsao_desclassificacao",
+              p.nivelAcesso !== "OSTENSIVO" ? cadPrevisaoDesclassificacao.trim() : ""
+            );
+            formData.append("direitos_autorais", cadDireitosAutorais.trim());
+            formData.append("local_digitalizacao", cadLocalDigitalizacao.trim());
+            formData.append("setor_origem", cadSetorOrigem.trim());
+            formData.append("perfil_quadro2", cadPerfilQuadro2);
+            formData.append("sistema_iluminacao", cadSistemaIluminacao);
+            formData.append("localizacao_fisica", cadLocalizacaoFisica.trim());
+            formData.append("suporte_fisico", cadSuporteFisico.trim());
+            formData.append("quantidade_itens_fisicos", cadQuantidadeItensFisicos.trim());
+            formData.append("acesso_fisico_permitido", cadAcessoFisico);
+            formData.append("observacao_descritiva", cadObservacaoDescritiva.trim());
             formData.append("usuario_responsavel", usuarioLogado || "sistema");
             formData.append("papel_usuario", usuarioPapel || "");
 
@@ -947,24 +1037,25 @@ export function TelaUpload({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <Button
+            variant="outline"
+            onClick={() => setModalDigitalih(true)}
+            className="gap-1.5 border-indigo-300 bg-indigo-50/80 text-indigo-900 hover:bg-indigo-100 text-xs font-semibold"
+            title="Ordens de Digitalização (Quadro 1 / Figura 1) e Central de Controle de Qualidade em Lote/Amostragem (Quadro 5)"
+          >
+            <GitBranch className="h-4 w-4 text-indigo-700" />
+            Fluxo Digitalih &amp; CQ (Quadros 1–5)
+          </Button>
           <a
             href={urlExportarPlanilhaApendice1Cq()}
             target="_blank"
             rel="noreferrer"
             className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50/80 px-3 py-2 text-xs font-semibold text-emerald-900 hover:bg-emerald-100 transition-colors"
-            title="Baixar Planilha Oficial de Controle de Qualidade (Apêndice 1 das Diretrizes FCJA)"
+            title="Baixar Planilha Oficial de Controle de Qualidade (Apêndice 1 + Quadro 3 das Diretrizes FCJA)"
           >
             <FileSpreadsheet className="h-4 w-4 text-emerald-700" />
             Planilha CQ — Apêndice 1 (.xlsx)
           </a>
-          <Button
-            variant="outline"
-            onClick={() => setModalFisicoHibrido(true)}
-            className="gap-2 border-amber-300 bg-amber-50/70 text-amber-900 hover:bg-amber-100"
-          >
-            <Archive className="h-4 w-4 text-amber-700" />
-            Registrar Documento Físico / Híbrido
-          </Button>
           {onAbrirEditor && (
             <Button
               variant="outline"
@@ -1134,10 +1225,8 @@ export function TelaUpload({
                     Metadados Unificados de Captura (Proveniência, Acesso e Classificação PCD)
                   </h3>
                   <p className="text-xs text-muted-foreground">
-                    Preenchimento único aplicado aos{" "}
-                    <strong>{totalMarcadosUnificados} item(ns) marcado(s) acima</strong> — exportado
-                    automaticamente em <code>metadata.csv</code> (com <code>dcterms.extent</code>) e{" "}
-                    <code>rights.csv</code> para o Archivematica.
+                    Preenchimento único aplicado ao(s){" "}
+                    <strong>{totalMarcadosUnificados} item(ns) marcado(s) acima</strong>
                   </p>
                 </div>
               </div>
@@ -1147,64 +1236,541 @@ export function TelaUpload({
               </span>
             </div>
 
-            {/* SEÇÃO A: PROVENIÊNCIA, CRONOLOGIA E IDENTIFICAÇÃO NOBRADE */}
-            <div className="space-y-3">
-              <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-500">
-                <CalendarClock className="h-3.5 w-3.5 text-blue-600" />
-                A. Cronologia de Captura & Proveniência Orgânica (NOBRADE)
+            {/* NAVEGAÇÃO EM 4 ABAS ESPELHADAS COM A EDIÇÃO DE METADADOS */}
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-3">
+              <div className="flex flex-wrap gap-1.5">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={abaCaptura === "identificacao" ? "default" : "outline"}
+                  onClick={() => setAbaCaptura("identificacao")}
+                  className="gap-1.5 text-xs"
+                >
+                  <FileText className="h-3.5 w-3.5" />
+                  1. Identificação &amp; Contexto
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={abaCaptura === "arranjo" ? "default" : "outline"}
+                  onClick={() => setAbaCaptura("arranjo")}
+                  className="gap-1.5 text-xs"
+                >
+                  <FolderTree className="h-3.5 w-3.5" />
+                  2. Arranjo, PCD &amp; Dossiê
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={abaCaptura === "acesso" ? "default" : "outline"}
+                  onClick={() => setAbaCaptura("acesso")}
+                  className="gap-1.5 text-xs"
+                >
+                  <Lock className="h-3.5 w-3.5" />
+                  3. Acesso (LAI/LGPD) &amp; Físico
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={abaCaptura === "digitalih" ? "default" : "outline"}
+                  onClick={() => setAbaCaptura("digitalih")}
+                  className="gap-1.5 text-xs"
+                >
+                  <Sliders className="h-3.5 w-3.5" />
+                  4. Digitalih &amp; Técnico (Q1–Q3)
+                </Button>
               </div>
+            </div>
 
-              <div className="grid grid-cols-1 gap-4 md:grid-cols-12">
-                <div className="space-y-1.5 md:col-span-3">
-                  <Label>Data e Hora de Captura</Label>
-                  <div className="flex h-9 w-full items-center justify-between rounded-md border border-input bg-white px-3 py-1 shadow-xs gap-2">
-                    <input
-                      type="date"
-                      value={cadData}
-                      onChange={(e) => {
-                        setCadData(e.target.value);
+            {/* ABA 1: IDENTIFICAÇÃO & CONTEXTO (e-ARQ / NOBRADE) */}
+            {abaCaptura === "identificacao" && (
+              <div className="space-y-4">
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-12">
+                  <div className="space-y-1.5 md:col-span-3">
+                    <Label>Data e Hora de Captura</Label>
+                    <div className="flex h-9 w-full items-center justify-between rounded-md border border-input bg-white px-3 py-1 shadow-xs gap-2">
+                      <input
+                        type="date"
+                        value={cadData}
+                        onChange={(e) => {
+                          setCadData(e.target.value);
+                          setPendentes((prev) =>
+                            prev.map((p) => (p.sel ? { ...p, data: e.target.value } : p))
+                          );
+                        }}
+                        className="bg-transparent border-0 outline-none text-sm cursor-pointer w-full"
+                      />
+                      <span className="text-xs text-slate-500 select-none font-mono border-l border-input pl-2 shrink-0">
+                        {new Date().toLocaleTimeString("pt-BR", {
+                          hour: "2-digit",
+                          minute: "2-digit",
+                        })}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5 md:col-span-2">
+                    <Label>Ano de Produção</Label>
+                    <Select
+                      value={String(anoCapturaSelecionado)}
+                      onValueChange={(v) => {
+                        const nova = `${v}${cadData.slice(4)}`;
+                        setCadData(nova);
                         setPendentes((prev) =>
-                          prev.map((p) => (p.sel ? { ...p, data: e.target.value } : p))
+                          prev.map((p) => (p.sel ? { ...p, data: nova } : p))
                         );
                       }}
-                      className="bg-transparent border-0 outline-none text-sm cursor-pointer w-full"
+                    >
+                      <SelectTrigger className="bg-white">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {ANOS.map((a) => (
+                          <SelectItem key={a} value={String(a)}>
+                            {a}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <div className="space-y-1.5 md:col-span-3">
+                    <Label>Data(s) do Original (Quadro 4)</Label>
+                    <Input
+                      value={cadDataDocOriginal}
+                      onChange={(e) => setCadDataDocOriginal(e.target.value)}
+                      placeholder="Ex: 1930, [1900?], 1921-1926"
+                      className="bg-white text-xs"
                     />
-                    <span className="text-xs text-slate-500 select-none font-mono border-l border-input pl-2 shrink-0">
-                      {new Date().toLocaleTimeString("pt-BR", {
-                        hour: "2-digit",
-                        minute: "2-digit",
-                      })}
-                    </span>
+                  </div>
+
+                  <div className="space-y-1.5 md:col-span-4">
+                    <Label>Tipologia Documental</Label>
+                    <Select
+                      value={cadTipo}
+                      onValueChange={(v) => {
+                        setCadTipo(v);
+                        setPendentes((prev) =>
+                          prev.map((p) => (p.sel ? { ...p, tipo: v } : p))
+                        );
+                      }}
+                    >
+                      <SelectTrigger className="bg-white [&>span]:truncate">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent className="max-h-72">
+                        {[
+                          "Manuscrito",
+                          "Correspondência / Carta",
+                          "Fotografia",
+                          "Negativo Fotográfico / Diapositivo",
+                          "Planta / Mapa Cartográfico",
+                          "Gravura / Cartaz / Desenho",
+                          "Microfilme / Microficha",
+                          ...TIPOLOGIAS_MEIO,
+                        ].map((t) => (
+                          <SelectItem key={t} value={t}>
+                            {t}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <div className="space-y-1.5 md:col-span-3">
+                    <Label>Autor / Produtor Arquivístico</Label>
+                    <Input
+                      value={cadAutor}
+                      onChange={(e) => {
+                        setCadAutor(e.target.value);
+                        setPendentes((prev) =>
+                          prev.map((p) => (p.sel ? { ...p, autor: e.target.value } : p))
+                        );
+                      }}
+                      placeholder="Fundação Casa de José Américo (FCJA)"
+                      className="bg-white"
+                    />
+                  </div>
+
+                  <div className="space-y-1.5 md:col-span-3">
+                    <Label>Redator / Responsável Intelectual</Label>
+                    <Input
+                      value={cadRedator}
+                      onChange={(e) => setCadRedator(e.target.value)}
+                      placeholder="Opcional (e-ARQ 1.5)"
+                      className="bg-white"
+                    />
+                  </div>
+
+                  <div className="space-y-1.5 md:col-span-3">
+                    <Label>Originador</Label>
+                    <Input
+                      value={cadOriginador}
+                      onChange={(e) => setCadOriginador(e.target.value)}
+                      placeholder="Opcional (e-ARQ 1.6)"
+                      className="bg-white"
+                    />
+                  </div>
+
+                  <div className="space-y-1.5 md:col-span-3">
+                    <Label>Destinatário</Label>
+                    <Input
+                      value={cadDestinatario}
+                      onChange={(e) => setCadDestinatario(e.target.value)}
+                      placeholder="Opcional (e-ARQ 1.7)"
+                      className="bg-white"
+                    />
+                  </div>
+
+                  <div className="space-y-1.5 md:col-span-6">
+                    <Label>Gênero Documental (Quadro 4 / NOBRADE)</Label>
+                    <Select value={cadGenero} onValueChange={setCadGenero}>
+                      <SelectTrigger className="bg-white">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {["Textual", "Iconográfico", "Sonoro", "Audiovisual", "Cartográfico", "Informático", "Textual / Tabular"].map(
+                          (g) => (
+                            <SelectItem key={g} value={g}>
+                              {g}
+                            </SelectItem>
+                          )
+                        )}
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <div className="space-y-1.5 md:col-span-6">
+                    <Label>Meio / Suporte Geral</Label>
+                    <Select value={cadMeio} onValueChange={setCadMeio}>
+                      <SelectTrigger className="bg-white">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="DIGITAL">Digital (Nato-digital ou Representante)</SelectItem>
+                        <SelectItem value="HIBRIDO">Híbrido (Físico + Digital)</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <div className="space-y-1.5 md:col-span-12">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <Label htmlFor="cad-descricao-contextual" className="font-semibold text-slate-800">
+                        Descrição / Âmbito e Conteúdo (NOBRADE · Quadro 4)
+                      </Label>
+                      <span className="text-[11px] font-medium text-blue-700 bg-blue-50 border border-blue-200 rounded-md px-2 py-0.5">
+                        Exportado como <code>dc.description</code> no Archivematica
+                      </span>
+                    </div>
+                    <Textarea
+                      id="cad-descricao-contextual"
+                      rows={3}
+                      value={cadDescricaoContextual}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setCadDescricaoContextual(val);
+                        setPendentes((prev) =>
+                          prev.map((p) => (p.sel ? { ...p, descricaoContextual: val } : p))
+                        );
+                      }}
+                      placeholder="Registre informações detalhadas sobre o documento (ex: contexto histórico de uma fotografia, pessoas identificadas, local, evento, assunto ou observações técnicas)..."
+                      className="bg-white resize-y text-sm"
+                    />
                   </div>
                 </div>
+              </div>
+            )}
 
-                <div className="space-y-1.5 md:col-span-2">
-                  <Label>Ano</Label>
-                  <Select
-                    value={String(anoCapturaSelecionado)}
-                    onValueChange={(v) => {
-                      const nova = `${v}${cadData.slice(4)}`;
-                      setCadData(nova);
-                      setPendentes((prev) =>
-                        prev.map((p) => (p.sel ? { ...p, data: nova } : p))
-                      );
-                    }}
-                  >
-                    <SelectTrigger className="bg-white">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {ANOS.map((a) => (
-                        <SelectItem key={a} value={String(a)}>
-                          {a}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+            {/* ABA 3: ACESSO (LAI/LGPD) & FÍSICO (QUADRO 4) */}
+            {abaCaptura === "acesso" && (
+              <div className="space-y-4">
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-12">
+                  <div className="space-y-1.5 md:col-span-6">
+                    <Label>Status do Documento</Label>
+                    <Select
+                      value={cadStatusDoc}
+                      onValueChange={(v) => {
+                        setCadStatusDoc(v);
+                        setPendentes((prev) =>
+                          prev.map((p) => (p.sel ? { ...p, statusDocumento: v } : p))
+                        );
+                      }}
+                    >
+                      <SelectTrigger className="bg-white [&>span]:truncate">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {STATUS_DOCUMENTO_OPCOES.map((op) => (
+                          <SelectItem key={op.valor} value={op.valor}>
+                            {op.rotulo}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <div className="space-y-1.5 md:col-span-6">
+                    <Label className="flex items-center gap-1.5">
+                      <Lock className="h-3.5 w-3.5 text-emerald-600" />
+                      Nível de Acesso (LAI / LGPD)
+                    </Label>
+                    <Select
+                      value={cadNivelAcesso}
+                      onValueChange={(v) => {
+                        setCadNivelAcesso(v);
+                        setPendentes((prev) =>
+                          prev.map((p) => (p.sel ? { ...p, nivelAcesso: v } : p))
+                        );
+                      }}
+                    >
+                      <SelectTrigger className="bg-white [&>span]:truncate">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {NIVEIS_ACESSO_OPCOES.map((op) => (
+                          <SelectItem key={op.valor} value={op.valor}>
+                            {op.rotulo}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  {cadNivelAcesso !== "OSTENSIVO" && (
+                    <div className="md:col-span-12 grid grid-cols-1 gap-3 md:grid-cols-12 rounded-xl border border-amber-200 bg-amber-50/60 p-3.5">
+                      <div className="space-y-1.5 md:col-span-8">
+                        <Label className="text-amber-900 font-semibold">
+                          Hipótese Legal de Restrição (Obrigatória para <code>rights.csv</code> — LAI / LGPD)
+                        </Label>
+                        <Input
+                          value={cadHipoteseLegal}
+                          onChange={(e) => {
+                            setCadHipoteseLegal(e.target.value);
+                            setPendentes((prev) =>
+                              prev.map((p) => (p.sel ? { ...p, hipoteseLegal: e.target.value } : p))
+                            );
+                          }}
+                          placeholder="Ex: Art. 31 da Lei Federal nº 12.527/2011 (LAI) — Informações Pessoais / LGPD"
+                          className="bg-white border-amber-300"
+                        />
+                      </div>
+                      <div className="space-y-1.5 md:col-span-4">
+                        <Label className="text-amber-900 font-semibold">
+                          Previsão de Desclassificação (e-ARQ 1.31)
+                        </Label>
+                        <Input
+                          value={cadPrevisaoDesclassificacao}
+                          onChange={(e) => setCadPrevisaoDesclassificacao(e.target.value)}
+                          placeholder="Ex: 2046 ou Evento"
+                          className="bg-white border-amber-300"
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="space-y-1.5 md:col-span-12">
+                    <div className="flex items-center justify-between gap-2">
+                      <Label>Pontos de Acesso / Palavras-chave (3 a 5 termos — Quadro 4)</Label>
+                      {(() => {
+                        const qtd = cadPontosAcesso
+                          .split(/[;,]/)
+                          .map((s) => s.trim())
+                          .filter(Boolean).length;
+                        if (qtd === 0) return null;
+                        return (
+                          <span
+                            className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                              qtd >= 3 && qtd <= 5
+                                ? "bg-emerald-100 text-emerald-800"
+                                : "bg-amber-100 text-amber-900"
+                            }`}
+                          >
+                            {qtd} termo(s) {qtd >= 3 && qtd <= 5 ? "✓" : "(ideal: 3 a 5)"}
+                          </span>
+                        );
+                      })()}
+                    </div>
+                    <Input
+                      value={cadPontosAcesso}
+                      onChange={(e) => setCadPontosAcesso(e.target.value)}
+                      placeholder="Ex: Revolução de 1930; João Pessoa; Correspondência política"
+                      className="bg-white text-xs"
+                    />
+                  </div>
+
+                  <div className="space-y-1.5 md:col-span-6">
+                    <Label>Direitos Autorais (Lei nº 9.610/1998)</Label>
+                    <Input
+                      value={cadDireitosAutorais}
+                      onChange={(e) => setCadDireitosAutorais(e.target.value)}
+                      className="bg-white text-xs"
+                    />
+                  </div>
+
+                  <div className="space-y-1.5 md:col-span-6">
+                    <Label>Possibilidade de Acesso Físico (Quadro 4)</Label>
+                    <Select value={cadAcessoFisico} onValueChange={setCadAcessoFisico}>
+                      <SelectTrigger className="bg-white text-xs [&>span]:truncate">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {ACESSO_FISICO_OPCOES.map((op) => (
+                          <SelectItem key={op.valor} value={op.valor}>
+                            {op.rotulo}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <div className="space-y-1.5 md:col-span-6">
+                    <Label>Localização Física (Sala, Estante, Prateleira, Caixa, Capilha — Quadro 4)</Label>
+                    <Input
+                      value={cadLocalizacaoFisica}
+                      onChange={(e) => setCadLocalizacaoFisica(e.target.value)}
+                      placeholder="Ex: Sala 02, Estante B, Prateleira 3, Caixa 14, Capilha 05"
+                      className="bg-white text-xs"
+                    />
+                  </div>
+
+                  <div className="space-y-1.5 md:col-span-4">
+                    <Label>Suporte Físico</Label>
+                    <Select
+                      value={cadSuporteFisico || "NAO_INFORMADO"}
+                      onValueChange={(v) => setCadSuporteFisico(v === "NAO_INFORMADO" ? "" : v)}
+                    >
+                      <SelectTrigger className="bg-white text-xs [&>span]:truncate">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="NAO_INFORMADO">Não informado / Digital</SelectItem>
+                        {SUPORTES_FISICOS_OPCOES.map((sup) => (
+                          <SelectItem key={sup} value={sup}>
+                            {sup}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <div className="space-y-1.5 md:col-span-2">
+                    <Label>Qtd. Itens Físicos</Label>
+                    <Input
+                      value={cadQuantidadeItensFisicos}
+                      onChange={(e) => setCadQuantidadeItensFisicos(e.target.value)}
+                      placeholder="Ex: 12 fls."
+                      className="bg-white text-xs"
+                    />
+                  </div>
+
+                  <div className="space-y-1.5 md:col-span-12">
+                    <Label>Observação Descritiva (Quadro 4 — dados sensíveis, anexos, rasgos, notas)</Label>
+                    <Textarea
+                      rows={2}
+                      value={cadObservacaoDescritiva}
+                      onChange={(e) => setCadObservacaoDescritiva(e.target.value)}
+                      placeholder="Outras observações relevantes sobre o original ou seu acesso..."
+                      className="bg-white text-xs"
+                    />
+                  </div>
                 </div>
+              </div>
+            )}
 
+            {/* ABA 4: DIGITALIH & METADADOS TÉCNICOS (QUADROS 1–3) */}
+            {abaCaptura === "digitalih" && (
+              <div className="space-y-4">
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-12">
+                  <div className="space-y-1.5 md:col-span-5">
+                    <Label>Estado de Conservação (Quadro 1 / Quadro 4)</Label>
+                    <Select value={cadEstadoConservacao} onValueChange={setCadEstadoConservacao}>
+                      <SelectTrigger className="bg-white text-xs">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="Bom">Conservação: Bom</SelectItem>
+                        <SelectItem value="Regular (Com manchas/dobras)">Regular (Manchas/Dobras)</SelectItem>
+                        <SelectItem value="Frágil (Suporte delicado)">Frágil (Manuseio restrito)</SelectItem>
+                        <SelectItem value="Em Restauração">Em Restauração</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <div className="space-y-1.5 md:col-span-7">
+                    <Label>Preparo Físico (Quadro 1)</Label>
+                    <label
+                      className="flex h-9 cursor-pointer items-center gap-2 rounded-md border bg-slate-50 px-3 text-xs font-medium text-slate-800"
+                      title="Quadro 1 Diretrizes FCJA: documento higienizado e desmetalizado antes da digitalização"
+                    >
+                      <Checkbox
+                        checked={cadHigienizado}
+                        onCheckedChange={(v) => setCadHigienizado(v === true)}
+                      />
+                      Documento higienizado e desmetalizado antes da digitalização
+                    </label>
+                  </div>
+
+                  <div className="space-y-1.5 md:col-span-12">
+                    <Label>Perfil de Matriz Digital (Quadro 2 — 11 Padrões FCJA)</Label>
+                    <Select value={cadPerfilQuadro2} onValueChange={setCadPerfilQuadro2}>
+                      <SelectTrigger className="bg-white text-xs [&>span]:truncate">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent className="max-h-72">
+                        {PERFIS_QUADRO2_FALLBACK.map((p) => (
+                          <SelectItem key={p.codigo} value={p.codigo}>
+                            {p.rotulo} — {p.resumo}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <div className="space-y-1.5 md:col-span-6">
+                    <Label>Sistema de Iluminação (Quadro 3)</Label>
+                    <Select value={cadSistemaIluminacao} onValueChange={setCadSistemaIluminacao}>
+                      <SelectTrigger className="bg-white text-xs [&>span]:truncate">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {SISTEMAS_ILUMINACAO_OPCOES.map((ilum) => (
+                          <SelectItem key={ilum} value={ilum}>
+                            {ilum}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <div className="space-y-1.5 md:col-span-6">
+                    <Label>Setor de Origem (Quadro 1)</Label>
+                    <Input
+                      value={cadSetorOrigem}
+                      onChange={(e) => setCadSetorOrigem(e.target.value)}
+                      placeholder="Ex: Arquivo Geral / Hemeroteca / Museu"
+                      className="bg-white text-xs"
+                    />
+                  </div>
+
+                  <div className="space-y-1.5 md:col-span-12">
+                    <Label>Local da Digitalização (Quadro 4)</Label>
+                    <Input
+                      value={cadLocalDigitalizacao}
+                      onChange={(e) => setCadLocalDigitalizacao(e.target.value)}
+                      className="bg-white text-xs"
+                    />
+                  </div>
+
+                </div>
+              </div>
+            )}
+
+            {/* ABA 2: ARRANJO CODEARQ, PCD & DOSSIÊ */}
+            {abaCaptura === "arranjo" && (
+            <div className="space-y-4">
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-12">
                 <div className="space-y-1.5 md:col-span-4 min-w-0">
-                  <Label>Núcleo Produtor</Label>
+                  <Label>Núcleo Produtor / Pesquisa</Label>
                   <Select
                     value={cadNucleo}
                     onValueChange={(v) => {
@@ -1253,77 +1819,17 @@ export function TelaUpload({
                     ))}
                   </datalist>
                 </div>
-              </div>
-            </div>
 
-            {/* SEÇÃO B: CONTEXTO DIPLOMÁTICO, AUTORIA, ACESSO (LAI/LGPD) E DOSSIÊ */}
-            <div className="space-y-3 border-t pt-5">
-              <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-500">
-                <Building2 className="h-3.5 w-3.5 text-purple-600" />
-                B. Autoria, Status Diplomático, Direitos de Acesso (LAI/LGPD) & Juntada em Dossiê
-              </div>
-
-              <div className="grid grid-cols-1 gap-4 md:grid-cols-12">
-                <div className="space-y-1.5 md:col-span-3">
-                  <Label>Autor / Entidade Produtora</Label>
-                  <Input
-                    value={cadAutor}
-                    onChange={(e) => {
-                      setCadAutor(e.target.value);
-                      setPendentes((prev) =>
-                        prev.map((p) => (p.sel ? { ...p, autor: e.target.value } : p))
-                      );
-                    }}
-                    placeholder="Fundação Casa de José Américo (FCJA)"
-                    className="bg-white"
-                  />
-                </div>
-
-                <div className="space-y-1.5 md:col-span-3">
-                  <Label>Status do Documento</Label>
-                  <Select
-                    value={cadStatusDoc}
-                    onValueChange={(v) => {
-                      setCadStatusDoc(v);
-                      setPendentes((prev) =>
-                        prev.map((p) => (p.sel ? { ...p, statusDocumento: v } : p))
-                      );
-                    }}
-                  >
-                    <SelectTrigger className="bg-white [&>span]:truncate">
+                <div className="space-y-1.5 md:col-span-2">
+                  <Label>Nível de Descrição (Q4)</Label>
+                  <Select value={cadNivelDescricao} onValueChange={setCadNivelDescricao}>
+                    <SelectTrigger className="bg-white">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      {STATUS_DOCUMENTO_OPCOES.map((op) => (
-                        <SelectItem key={op.valor} value={op.valor}>
-                          {op.rotulo}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-
-                <div className="space-y-1.5 md:col-span-3">
-                  <Label className="flex items-center gap-1.5">
-                    <Lock className="h-3.5 w-3.5 text-emerald-600" />
-                    Nível de Acesso (LAI / LGPD)
-                  </Label>
-                  <Select
-                    value={cadNivelAcesso}
-                    onValueChange={(v) => {
-                      setCadNivelAcesso(v);
-                      setPendentes((prev) =>
-                        prev.map((p) => (p.sel ? { ...p, nivelAcesso: v } : p))
-                      );
-                    }}
-                  >
-                    <SelectTrigger className="bg-white [&>span]:truncate">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {NIVEIS_ACESSO_OPCOES.map((op) => (
-                        <SelectItem key={op.valor} value={op.valor}>
-                          {op.rotulo}
+                      {["Item", "Dossiê", "Subsérie", "Série", "Subgrupo", "Grupo", "Fundo"].map((nv) => (
+                        <SelectItem key={nv} value={nv}>
+                          {nv}
                         </SelectItem>
                       ))}
                     </SelectContent>
@@ -1333,7 +1839,7 @@ export function TelaUpload({
                 <div className="space-y-1.5 md:col-span-3 min-w-0">
                   <Label className="flex items-center gap-1.5">
                     <FolderKanban className="h-3.5 w-3.5 text-purple-600" />
-                    Dossiê / Processo (Unidade de Arquivamento)
+                    Dossiê / Processo
                   </Label>
                   <Select
                     value={cadDossieId !== null ? String(cadDossieId) : "AVULSO"}
@@ -1360,110 +1866,13 @@ export function TelaUpload({
                     </SelectContent>
                   </Select>
                 </div>
-
-                {cadNivelAcesso !== "OSTENSIVO" && (
-                  <div className="space-y-1.5 md:col-span-12 rounded-xl border border-amber-200 bg-amber-50/60 p-3.5">
-                    <Label className="text-amber-900 font-semibold">
-                      Hipótese Legal de Restrição (Obrigatória para <code>rights.csv</code> no Archivematica — LAI / LGPD)
-                    </Label>
-                    <Input
-                      value={cadHipoteseLegal}
-                      onChange={(e) => {
-                        setCadHipoteseLegal(e.target.value);
-                        setPendentes((prev) =>
-                          prev.map((p) => (p.sel ? { ...p, hipoteseLegal: e.target.value } : p))
-                        );
-                      }}
-                      placeholder="Ex: Art. 31 da Lei Federal nº 12.527/2011 (LAI) — Informações Pessoais / LGPD"
-                      className="bg-white border-amber-300"
-                    />
-                  </div>
-                )}
-
-                {/* Campos Normativos das Diretrizes FCJA (Quadro 1 & Quadro 4): Data do Original, Pontos de Acesso e Preparo Digitalih */}
-                <div className="space-y-1.5 md:col-span-3">
-                  <Label>Data(s) do Original (Quadro 4)</Label>
-                  <Input
-                    value={cadDataDocOriginal}
-                    onChange={(e) => setCadDataDocOriginal(e.target.value)}
-                    placeholder="Ex: 1930, [1900?], 1921-1926"
-                    className="bg-white text-xs"
-                    title="Aceita datas históricas do documento original (séculos XIX-XXI), independente da data da digitalização"
-                  />
-                </div>
-
-                <div className="space-y-1.5 md:col-span-5">
-                  <Label>Pontos de Acesso / Palavras-chave (3 a 5 termos — Quadro 4)</Label>
-                  <Input
-                    value={cadPontosAcesso}
-                    onChange={(e) => setCadPontosAcesso(e.target.value)}
-                    placeholder="Ex: Revolução de 1930; João Pessoa; Correspondência política"
-                    className="bg-white text-xs"
-                  />
-                </div>
-
-                <div className="space-y-1.5 md:col-span-4">
-                  <Label>Conservação &amp; Preparo Físico (Quadro 1)</Label>
-                  <div className="flex items-center gap-2">
-                    <Select value={cadEstadoConservacao} onValueChange={setCadEstadoConservacao}>
-                      <SelectTrigger className="bg-white text-xs flex-1">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="Bom">Conservação: Bom</SelectItem>
-                        <SelectItem value="Regular (Com manchas/dobras)">Regular (Manchas/Dobras)</SelectItem>
-                        <SelectItem value="Frágil (Suporte delicado)">Frágil (Manuseio restrito)</SelectItem>
-                        <SelectItem value="Em Restauração">Em Restauração</SelectItem>
-                      </SelectContent>
-                    </Select>
-                    <label
-                      className="flex cursor-pointer items-center gap-1.5 rounded-md border bg-slate-50 px-2.5 py-2 text-[11px] font-medium text-slate-700 shrink-0"
-                      title="Quadro 1 Diretrizes FCJA: documento higienizado e desmetalizado antes da digitalização"
-                    >
-                      <Checkbox
-                        checked={cadHigienizado}
-                        onCheckedChange={(v) => setCadHigienizado(v === true)}
-                      />
-                      Higienizado
-                    </label>
-                  </div>
-                </div>
-
-                {/* Campo de Descrição Contextual / Âmbito e Conteúdo */}
-                <div className="space-y-1.5 md:col-span-12">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <Label htmlFor="cad-descricao-contextual" className="font-semibold text-slate-800">
-                      Descrição / Âmbito e Conteúdo (NOBRADE · Quadro 4)
-                    </Label>
-                    <span className="text-[11px] font-medium text-blue-700 bg-blue-50 border border-blue-200 rounded-md px-2 py-0.5">
-                      Exportado como <code>dc.description</code> no Archivematica
-                    </span>
-                  </div>
-                  <Textarea
-                    id="cad-descricao-contextual"
-                    rows={3}
-                    value={cadDescricaoContextual}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      setCadDescricaoContextual(val);
-                      setPendentes((prev) =>
-                        prev.map((p) => (p.sel ? { ...p, descricaoContextual: val } : p))
-                      );
-                    }}
-                    placeholder="Registre informações detalhadas sobre o documento (ex: contexto histórico de uma fotografia, pessoas identificadas, local, evento, assunto ou observações técnicas) para garantir que a informação possa ser compreendida e interpretada no futuro..."
-                    className="bg-white resize-y text-sm"
-                  />
-                </div>
               </div>
-            </div>
 
-            {/* SEÇÃO C: PLANO DE CLASSIFICAÇÃO / QUADRO DE ARRANJO MULTINÍVEL FCJA, PCD & TTD */}
-            <div className="space-y-4 border-t pt-5">
-              <div className="flex flex-wrap items-center justify-between gap-4">
+              <div className="flex flex-wrap items-center justify-between gap-4 border-t pt-4">
                 <div className="space-y-0.5">
                   <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-500">
                     <Layers className="h-3.5 w-3.5 text-blue-600" />
-                    C. Plano de Classificação Documental / Quadro de Arranjo FCJA
+                    Plano de Classificação Documental / Quadro de Arranjo FCJA
                   </div>
                   <p className="text-xs text-muted-foreground">
                     Classifique pelo Quadro de Arranjo Multinível (Fundo, Grupo, Subgrupo, Série, Subsérie) ou pelas tabelas de Atividade-Fim / Atividade-Meio (APEPB).
@@ -1832,6 +2241,7 @@ export function TelaUpload({
                 </div>
               )}
             </div>
+            )}
 
             {/* BARRA DE AÇÃO FINAL DE CAPTURA UNIFICADA */}
             <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl bg-slate-50 border border-slate-200 p-4">
@@ -2052,11 +2462,11 @@ export function TelaUpload({
         </DialogContent>
       </Dialog>
 
-      <ModalCapturaFisicoHibrido
-        aberto={modalFisicoHibrido}
-        onFechar={() => setModalFisicoHibrido(false)}
-        dossiesAbertos={dossiesAbertos}
-        onCapturado={(novoDoc) => onDocsUploaded([novoDoc])}
+      <PainelDigitalihWorkflowCq
+        aberto={modalDigitalih}
+        onFechar={() => setModalDigitalih(false)}
+        acervo={acervo}
+        podeEditar={usuarioPapel !== "pesquisador"}
       />
 
       <ModalConfirmacaoAcaoSigad
