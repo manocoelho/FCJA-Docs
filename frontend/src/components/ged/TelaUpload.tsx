@@ -690,7 +690,10 @@ export function TelaUpload({
             headers: obterHeadersAuth(),
             body: formData,
           });
-          if (!res.ok) throw new Error("Erro ao protocolar componente principal.");
+          if (!res.ok) {
+            const errBody = await res.json().catch(() => null);
+            throw new Error(errBody?.detail || "Erro ao protocolar componente principal.");
+          }
           const resp = await res.json();
 
           let tamanhoAcumulado = Number(resp.tamanho || principal.file.size);
@@ -786,7 +789,10 @@ export function TelaUpload({
               headers: obterHeadersAuth(),
               body: formData,
             });
-            if (!res.ok) throw new Error(`Falha ao enviar: ${p.file.name}`);
+            if (!res.ok) {
+              const errBody = await res.json().catch(() => null);
+              throw new Error(errBody?.detail || `Falha ao enviar: ${p.file.name}`);
+            }
             const resp = await res.json();
 
             todosCriados.push({
@@ -832,6 +838,11 @@ export function TelaUpload({
       setAgruparComoDocumentoComposto(false);
       setErros([]);
     } catch (e: unknown) {
+      setPendentes((prev) =>
+        prev.map((x) =>
+          x.status === "enviando" ? { ...x, status: "aguardando", progresso: 0 } : x
+        )
+      );
       toast.error(
         e instanceof Error ? e.message : "Falha durante a captura unificada no SIGAD."
       );

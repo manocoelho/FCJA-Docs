@@ -14,6 +14,10 @@ MIME_POR_EXTENSAO = {
     "doc": "application/msword",
     "tiff": "image/tiff",
     "tif": "image/tiff",
+    "png": "image/png",
+    "jpg": "image/jpeg",
+    "jpeg": "image/jpeg",
+    "webp": "image/webp",
 }
 
 GENERO_POR_EXTENSAO = {
@@ -25,6 +29,10 @@ GENERO_POR_EXTENSAO = {
     "csv": "Textual / Tabular",
     "tiff": "Iconográfico",
     "tif": "Iconográfico",
+    "png": "Iconográfico",
+    "jpg": "Iconográfico",
+    "jpeg": "Iconográfico",
+    "webp": "Iconográfico",
 }
 
 
@@ -60,6 +68,10 @@ def identificar_formato_e_genero(caminho_arquivo: str, ext: str) -> tuple[str, s
                 return "application/pdf", "Textual"
             if cabecalho.startswith((b"II*\x00", b"MM\x00*")):
                 return "image/tiff", "Iconográfico"
+            if cabecalho.startswith(b"\x89PNG\r\n\x1a\n"):
+                return "image/png", "Iconográfico"
+            if cabecalho.startswith(b"\xff\xd8\xff"):
+                return "image/jpeg", "Iconográfico"
             if cabecalho.startswith(b"PK\x03\x04"):
                 if ext_limpa in ("xlsx", "xls"):
                     return MIME_POR_EXTENSAO["xlsx"], "Textual / Tabular"

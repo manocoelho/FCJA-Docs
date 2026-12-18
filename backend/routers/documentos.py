@@ -332,6 +332,7 @@ def upload_documento(
                 .filter(NoQuadroArranjoModel.id == arranjo_limpo)
                 .first()
             )
+        arranjo_no_id_final = no_arranjo.id if no_arranjo else ""
         codearq_ref_final = no_arranjo.codearq_completo if no_arranjo else (sigla or "")
         caminho_arranjo_final = no_arranjo.caminho_hierarquico if no_arranjo else ""
         unidade_final = (
@@ -349,6 +350,9 @@ def upload_documento(
                 codigo_classificacao = no_arranjo.codearq_completo
             if not descricao_codigo:
                 descricao_codigo = no_arranjo.caminho_hierarquico
+
+        codigo_classificacao = (codigo_classificacao or "").strip()[:50]
+        descricao_codigo = (descricao_codigo or "").strip()[:255]
 
         pontos_acesso_final = (pontos_acesso or "").strip() or "000"
         data_orig_final = (data_documento_original or "").strip() or str(ano)
@@ -400,7 +404,7 @@ def upload_documento(
             altura_cm=str(metro.get("alturaCm") or ""),
             dimensoes_fisicas=str(metro.get("dimensoesFisicasTexto") or ""),
             unidade_informacao=unidade_final,
-            arranjo_no_id=no_arranjo.id if no_arranjo else "",
+            arranjo_no_id=arranjo_no_id_final,
             codearq_referencia=codearq_ref_final,
             caminho_arranjo=caminho_arranjo_final,
             nivel_descricao=(nivel_descricao or "Item").strip(),
@@ -514,7 +518,7 @@ def upload_documento(
         "alturaCm": str(metro.get("alturaCm") or ""),
         "dimensoesFisicas": str(metro.get("dimensoesFisicasTexto") or ""),
         "unidadeInformacao": unidade_final,
-        "arranjoNoId": no_arranjo.id if no_arranjo else "",
+        "arranjoNoId": arranjo_no_id_final,
         "codearqReferencia": codearq_ref_final,
         "caminhoArranjo": caminho_arranjo_final,
         "nivelDescricao": (nivel_descricao or "Item").strip(),
