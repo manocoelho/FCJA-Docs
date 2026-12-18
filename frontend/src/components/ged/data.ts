@@ -246,25 +246,182 @@ export const NIVEIS_ACESSO_OPCOES = [
 ] as const;
 
 export const TIPOS = ["Planilhas", "Relatórios", "Notas Fiscais", "Formulários", "Currículos"];
-export const NUCLEOS = [
-  "Todos",
-  "Manuscritos de José Américo de Almeida: identificação e descrição de documentos",
-  "O modernismo na Paraiba a revista Era Nova e a Novela Reflexões de uma cabra",
-  "A Paraíba e seus problemas: permanências e transformações",
-  "Partituras de uma história pela democracia: as conexões artísticas e politicas entre José Siqueira e José Américo de Almeida",
-  "Acervo audiovisual da FCJA: imagem e memória",
-  "Os Modernismos na Paraiba e o Circuito de Comunicação da Revista Era Nova (1921-1926)",
-  "De A Paraíba e seus problemas à A Bagaceira: Itinerários literários de José Américo de Almeida",
-  "Maestro José Siqueira: Memórias da Música para o futuro",
-  "1930 A caminho do centenário: convergências bibliográficas e fontes digitais (BR 1930)",
-  "Modernização digital do acervo da Fundação Casa de José Américo: estruturando a preservação e o acesso",
-  "Imprensa e cultura na Paraíba: os circuitos de comunicação das revistas Ilustração e Manaira (1930-1940)",
-  "Por uma cartografia dos lugares de consciência na Paraíba: trajetos do patrimônio cultural por meio da memória das violações de direitos humanos e da resistência",
-  "Repositório Arquivistico Digital Confiável da produção do Projeto Preservação e Difusão do Acervo da FCJA",
-  "Mapeamento do Patrimonio Arqueológico da Paraiba",
-  "Entre Termos e Conceitos: Uma Pesquisa Documental sobre Educação Patrimonial",
-  "Sustentabilidade e Diversidade: Pesquisa ação na Mata da Falésia de Cabo Branco",
+export interface MetadadosNucleoItem {
+  nome: string;
+  sigla: string;
+  siglaCurta: string;
+  coordenador: string;
+  email: string;
+  ano: string;
+  ativo: boolean;
+  observacao: string;
+}
+
+// Fonte oficial: docs/referencias/Núcleos do projeto (2022 a 2026).xlsx
+export const METADADOS_NUCLEOS: MetadadosNucleoItem[] = [
+  {
+    nome: "Manuscritos de José Américo de Almeida: identificação e descrição de documentos",
+    sigla: "BR_PB_FCJA_GEDA_GOP_PPMD_NMJAA",
+    siglaCurta: "NMJAA",
+    coordenador: "Danielle Alves de Oliveira",
+    email: "prof.danielle.alves@gmail.com",
+    ano: "2022",
+    ativo: true,
+    observacao: "NMJAA - Núcleo Manuscritos José Américo de Almeida",
+  },
+  {
+    nome: "Acervo audiovisual da FCJA: imagem e memória",
+    sigla: "BR_PB_FCJA_GEDA_GOP_PPMD_NAFCJA",
+    siglaCurta: "NAFCJA",
+    coordenador: "João de Lima Gomes",
+    email: "",
+    ano: "2022",
+    ativo: true,
+    observacao: "NAFCJA - Núcleo Audiovisual da Fundação Casa de José Américo",
+  },
+  {
+    nome: "A Paraíba e seus problemas: permanências e transformações",
+    sigla: "BR_PB_FCJA_GEDA_GOP_PPMD_NPBP",
+    siglaCurta: "NPBP",
+    coordenador: "Jivago Correia Barbosa",
+    email: "jivago.barbosa@ifpb.edu.br",
+    ano: "2022-2023",
+    ativo: false,
+    observacao: "NPBP - Núcleo Paraíba e seus Problemas",
+  },
+  {
+    nome: "1930 A caminho do centenário: convergências bibliográficas e fontes digitais (BR 1930)",
+    sigla: "BR_PB_FCJA_GEDA_GOP_PPMD_NBR1930",
+    siglaCurta: "NBR1930",
+    coordenador: "Jivago Correia Barbosa",
+    email: "jivago.barbosa@ifpb.edu.br",
+    ano: "2024",
+    ativo: true,
+    observacao: "NBR1930 - Núcleo Brasil 1930",
+  },
+  {
+    nome: "Partituras de uma história pela democracia: as conexões artísticas e políticas entre José Siqueira e José Américo de Almeida",
+    sigla: "BR_PB_FCJA_GEDA_GOP_PPMD_NJSJAA",
+    siglaCurta: "NJSJAA",
+    coordenador: "Fernanda Andrade da Rocha",
+    email: "",
+    ano: "2022-2023",
+    ativo: false,
+    observacao: "NJSJAA - Núcleo José Siqueira e José Américo de Almeida",
+  },
+  {
+    nome: "Maestro José Siqueira: Memórias da Música para o futuro",
+    sigla: "BR_PB_FCJA_GEDA_GOP_PPMD_NMJS",
+    siglaCurta: "NMJS",
+    coordenador: "Fernanda Andrade da Rocha",
+    email: "",
+    ano: "2024",
+    ativo: false,
+    observacao: "NMJS - Núcleo Maestro José Siqueira",
+  },
+  {
+    nome: "Por uma cartografia dos lugares de consciência na Paraíba: trajetos do patrimônio cultural por meio da memória das violações de direitos humanos e da resistência",
+    sigla: "BR_PB_FCJA_GEDA_GOP_PPMD_NCMR",
+    siglaCurta: "NCMR",
+    coordenador: "Fernanda Andrade da Rocha",
+    email: "",
+    ano: "2025",
+    ativo: true,
+    observacao: "NCMR - Núcleo Cartografia, Memória e Resistência",
+  },
+  {
+    nome: "O modernismo na Paraíba: a revista Era Nova e a Novela Reflexões de uma cabra",
+    sigla: "BR_PB_FCJA_GEDA_GOP_PPMD_NRENN",
+    siglaCurta: "NRENN",
+    coordenador: "Luiz Mário Burity e Alômia Abrantes",
+    email: "lmdburity@gmail.com / alomiabrantes@gmail.com",
+    ano: "2022-2023",
+    ativo: false,
+    observacao: "NRENN - Núcleo Revista Era Nova e Novela",
+  },
+  {
+    nome: "Os Modernismos na Paraíba e o Circuito de Comunicação da Revista Era Nova (1921-1926)",
+    sigla: "BR_PB_FCJA_GEDA_GOP_PPMD_NMREN",
+    siglaCurta: "NMREN",
+    coordenador: "Alômia Abrantes",
+    email: "alomiabrantes@gmail.com",
+    ano: "2024",
+    ativo: false,
+    observacao: "NMREN - Núcleo Modernismos Revista Era Nova",
+  },
+  {
+    nome: "De A Paraíba e seus problemas à A Bagaceira: Itinerários literários de José Américo de Almeida",
+    sigla: "BR_PB_FCJA_GEDA_GOP_PPMD_NPBPB",
+    siglaCurta: "NPBPB",
+    coordenador: "Luiz Mário Burity",
+    email: "lmdburity@gmail.com",
+    ano: "2024",
+    ativo: true,
+    observacao: "NPBPB - Núcleo Paraíba e seus Problemas à Bagaceira",
+  },
+  {
+    nome: "Imprensa e cultura na Paraíba: os circuitos de comunicação das revistas Ilustração e Manaíra (1930-1940)",
+    sigla: "BR_PB_FCJA_GEDA_GOP_PPMD_NRIM",
+    siglaCurta: "NRIM",
+    coordenador: "Alômia Abrantes",
+    email: "alomiabrantes@gmail.com",
+    ano: "2025",
+    ativo: true,
+    observacao: "NRIM - Núcleo Revistas Ilustração e Manaíra",
+  },
+  {
+    nome: "Modernização digital do acervo da Fundação Casa de José Américo: estruturando a preservação e o acesso",
+    sigla: "BR_PB_FCJA_GEDA_GOP_PPMD_NMD",
+    siglaCurta: "NMD",
+    coordenador: "Josemar Henrique de Melo",
+    email: "josemarhenrique@gmail.com",
+    ano: "2024",
+    ativo: true,
+    observacao: "NMD - Núcleo Modernização Digital",
+  },
+  {
+    nome: "Repositório Arquivístico Digital Confiável da produção do Projeto Preservação e Difusão do Acervo da FCJA",
+    sigla: "BR_PB_FCJA_GEDA_GOP_PPMD_NRDCARQ",
+    siglaCurta: "NRDCARQ",
+    coordenador: "Lúcia de Fátima Guerra Ferreira (2024-2025); Bárbara Carvalho Diniz (2025-2026); Rayan Aramís de Brito Feitoza (atual)",
+    email: "rayanbritof@gmail.com",
+    ano: "2025",
+    ativo: true,
+    observacao: "NRDCARQ - Núcleo Repositório Arquivístico Digital Confiável",
+  },
+  {
+    nome: "Mapeamento do Patrimônio Arqueológico da Paraíba",
+    sigla: "BR_PB_FCJA_GEDA_GOP_PPMD_NMAPB",
+    siglaCurta: "NMAPB",
+    coordenador: "Adriana Machado Pimentel de Oliveira",
+    email: "adriana.butija@gmail.com",
+    ano: "2025",
+    ativo: true,
+    observacao: "NMAPB - Núcleo Mapeamento Arqueológico da Paraíba",
+  },
+  {
+    nome: "Entre Termos e Conceitos: Uma Pesquisa Documental sobre Educação Patrimonial",
+    sigla: "BR_PB_FCJA_GEDA_GOP_PPMD_NEP",
+    siglaCurta: "NEP",
+    coordenador: "Giovanna Barroca de Moura",
+    email: "giovannabarroca@gmail.com",
+    ano: "2026",
+    ativo: true,
+    observacao: "NEP - Núcleo Educação Patrimonial",
+  },
+  {
+    nome: "Sustentabilidade e Diversidade: Pesquisa ação na Mata da Falésia de Cabo Branco",
+    sigla: "BR_PB_FCJA_GEDA_GOP_PPMD_NMFCB",
+    siglaCurta: "NMFCB",
+    coordenador: "Marcus Vinícius Santa Cruz Pereira (2026) / Franklin Roosevelt Martins de Castro (atual)",
+    email: "frankdecastro79@gmail.com",
+    ano: "2026",
+    ativo: true,
+    observacao: "NMFCB - Núcleo Mata da Falésia de Cabo Branco",
+  },
 ];
+
+export const NUCLEOS = ["Todos", ...METADADOS_NUCLEOS.map((n) => n.nome)];
 export const ANOS = [2022, 2023, 2024, 2025, 2026, 2027];
 
 export const TIPO_POR_CATEGORIA: Record<string, string> = {
@@ -283,24 +440,9 @@ export const CATEGORIA_POR_TIPO: Record<string, string> = {
   Currículos: "Currículo",
 };
 
-export const SIGLA_POR_NUCLEO: Record<string, string> = {
-  "Manuscritos de José Américo de Almeida: identificação e descrição de documentos": "BR_PB_FCJA_GEDA_GOP_PPMD_NMJAA",
-  "O modernismo na Paraiba a revista Era Nova e a Novela Reflexões de uma cabra": "BR_PB_FCJA_GEDA_GOP_PPMD_NRENN",
-  "A Paraíba e seus problemas: permanências e transformações": "BR_PB_FCJA_GEDA_GOP_PPMD_NPBP",
-  "Partituras de uma historia pela democracia: as conexões artísticas e politicas entre José Siqueira e José Américo de Almeida": "BR_PB_FCJA_GEDA_GOP_PPMD_NJSJAA",
-  "Acervo audiovisual da FCJA: imagem e memória": "BR_PB_FCJA_GEDA_GOP_PPMD_NAFCJA",
-  "Os Modernismos na Paraiba e o Circuito de Comunicação da Revista Era Nova (1921-1926)": "BR_PB_FCJA_GEDA_GOP_PPMD_NMREN",
-  "De A Paraíba e seus problemas à A Bagaceira: Itinerários literários de José Américo de Almeida": "BR_PB_FCJA_GEDA_GOP_PPMD_NPBPB",
-  "Maestro José Siqueira: Memórias da Música para o futuro": "BR_PB_FCJA_GEDA_GOP_PPMD_NMJS",
-  "1930 A caminho do centenário: convergências bibliográficas e fontes digitais (BR 1930)": "BR_PB_FCJA_GEDA_GOP_PPMD_NBR1930",
-  "Modernização digital do acervo da Fundação Casa de José Américo: estruturando a preservação e o acesso": "BR_PB_FCJA_GEDA_GOP_PPMD_NMD",
-  "Imprensa e cultura na Paraíba: os circuitos de comunicação das revistas Ilustração e Manaira (1930-1940)": "BR_PB_FCJA_GEDA_GOP_PPMD_NRIM",
-  "Por uma cartografia dos lugares de consciência na Paraíba: trajetos do patrimônio cultural por meio da memória das violações de direitos humanos e da resistência": "BR_PB_FCJA_GEDA_GOP_PPMD_NCMR",
-  "Repositório Arquivistico Digital Confiável da produção do Projeto Preservação e Difusão do Acervo da FCJA": "BR_PB_FCJA_GEDA_GOP_PPMD_NRDCARQ",
-  "Mapeamento do Patrimonio Arqueológico da Paraiba": "BR_PB_FCJA_GEDA_GOP_PPMD_NMAPB",
-  "Entre Termos e Conceitos: Uma Pesquisa Documental sobre Educação Patrimonial": "BR_PB_FCJA_GEDA_GOP_PPMD_NEP",
-  "Sustentabilidade e Diversidade: Pesquisa ação na Mata da Falésia de Cabo Branco": "BR_PB_FCJA_GEDA_GOP_PPMD_NMFCB",
-};
+export const SIGLA_POR_NUCLEO: Record<string, string> = Object.fromEntries(
+  METADADOS_NUCLEOS.map((n) => [n.nome, n.sigla])
+);
 
 export const DOCUMENTOS: Doc[] = [
   {
@@ -325,7 +467,7 @@ export const DOCUMENTOS: Doc[] = [
     ext: "pdf",
     categoria: "Relatório",
     ano: 2025,
-    nucleo: NUCLEOS[5]!,
+    nucleo: NUCLEOS[2]!,
     upload: "28/01/2025",
     autor: "Fundação Casa de José Américo (FCJA)",
     statusDocumento: "ORIGINAL",
@@ -340,7 +482,7 @@ export const DOCUMENTOS: Doc[] = [
     ext: "xlsx",
     categoria: "Planilha",
     ano: 2025,
-    nucleo: NUCLEOS[10]!,
+    nucleo: NUCLEOS[12]!,
     upload: "09/05/2025",
     autor: "Fundação Casa de José Américo (FCJA)",
     statusDocumento: "ORIGINAL",
