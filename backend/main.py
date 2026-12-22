@@ -5,7 +5,7 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 import database
-from routers import auth, documentos, sistema, auditoria, pcd_ttd, dossies, archivematica, backup, tramitacao, digitalizacao, quadro_arranjo
+from routers import auth, documentos, sistema, auditoria, pcd_ttd, dossies, archivematica, backup, tramitacao, digitalizacao, quadro_arranjo, automacao_metadados
 
 logger = logging.getLogger("sigad_fcja")
 
@@ -75,6 +75,7 @@ app.include_router(quadro_arranjo.router)
 app.include_router(dossies.router)
 app.include_router(archivematica.router)
 app.include_router(digitalizacao.router)
+app.include_router(automacao_metadados.router)
 app.include_router(auditoria.router)
 app.include_router(backup.router)
 app.include_router(tramitacao.router)

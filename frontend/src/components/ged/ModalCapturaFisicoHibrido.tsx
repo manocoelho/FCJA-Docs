@@ -237,10 +237,6 @@ export function ModalCapturaFisicoHibrido({
           <DialogTitle className="mt-1">
             Registrar Documento Físico (Não Digital) ou Híbrido no SIGAD
           </DialogTitle>
-          <DialogDescription>
-            Cadastre manuscritos em papel, fotografias físicas, partituras ou documentos híbridos
-            da FCJA com geração de NUP, classificação PCD/TTD e endereço topográfico obrigatório.
-          </DialogDescription>
         </DialogHeader>
 
         <form onSubmit={submeterFormulario} className="space-y-4 py-1 text-sm">

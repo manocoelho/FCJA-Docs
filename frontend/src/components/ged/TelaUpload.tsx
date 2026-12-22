@@ -51,6 +51,10 @@ import {
 } from "@/components/ged/ModalConfirmacaoAcaoSigad";
 import { ModalCapturaFisicoHibrido } from "@/components/ged/ModalCapturaFisicoHibrido";
 import { PainelDigitalihWorkflowCq } from "@/components/ged/PainelDigitalihWorkflowCq";
+import {
+  BarraAutomacaoMetadadosIa,
+  type AlvoAnaliseAutomacao,
+} from "@/components/ged/BarraAutomacaoMetadadosIa";
 import { BandejaDigitalizadoras } from "@/components/ged/BandejaDigitalizadoras";
 import {
   ACESSO_FISICO_OPCOES,
@@ -385,6 +389,25 @@ export function TelaUpload({
     [nosArranjo, arranjoNoIdSel]
   );
 
+  const alvoAnaliseIa = useMemo<AlvoAnaliseAutomacao | null>(() => {
+    if (selecionados[0]) {
+      return {
+        tipo: "upload_pc",
+        file: selecionados[0].file,
+        rotuloArquivo: selecionados[0].nomeCustomizado || selecionados[0].file.name,
+      };
+    }
+    const itemBand = itensBandejaAtuais.find((it) => idsBandejaSel.includes(it.itemId));
+    if (itemBand) {
+      return {
+        tipo: "bandeja_scanner",
+        itemId: itemBand.itemId,
+        rotuloArquivo: nomesBandeja[itemBand.itemId] || itemBand.nomeArquivo,
+      };
+    }
+    return null;
+  }, [selecionados, itensBandejaAtuais, idsBandejaSel, nomesBandeja]);
+
   async function aplicarNomenclaturaCodearqNaFila() {
     if (!noArranjoAtual) {
       toast.error("Selecione primeiro um nível no Quadro de Arranjo FCJA.");
@@ -484,9 +507,37 @@ export function TelaUpload({
     if (novosErros.length > 0)
       toast.error(`${novosErros.length} arquivo(s) recusado(s)`, { description: novosErros[0] });
     if (aceitos.length > 0) {
+      // Auto-detecção instantânea de prefixo CODEARQ no nome do arquivo (Opção 2 — Zero Clique)
+      const primeiroNome = aceitos[0]!.file.name.toUpperCase().replace(/\.[^.]+$/, "");
+      if (primeiroNome.startsWith("BR_PB_FCJA") && nosArranjo.length > 0) {
+        const matchCodearq = [...nosArranjo]
+          .filter(
+            (n) =>
+              primeiroNome === n.codearqCompleto.toUpperCase() ||
+              primeiroNome.startsWith(n.codearqCompleto.toUpperCase() + "_")
+          )
+          .sort((a, b) => b.codearqCompleto.length - a.codearqCompleto.length)[0];
+        if (matchCodearq) {
+          setModoClassificacao("ARRANJO_FCJA");
+          setFiltroUnidadeArranjo(matchCodearq.unidadeInformacao);
+          setArranjoNoIdSel(matchCodearq.id);
+          setCadTipoAtividade("Atividade-Fim");
+          setCadCodigo(matchCodearq.codearqCompleto);
+          setCadDescricao(matchCodearq.caminhoHierarquico);
+          setCadSigla(matchCodearq.codearqCompleto);
+          for (const item of aceitos) {
+            item.tipoAtividade = "Atividade-Fim";
+            item.codigo = matchCodearq.codearqCompleto;
+            item.descricao = matchCodearq.caminhoHierarquico;
+            item.sigla = matchCodearq.codearqCompleto;
+          }
+          toast.info(`Classificação CODEARQ reconhecida automaticamente: ${matchCodearq.codearqCompleto}`);
+        }
+      }
+
       setPendentes((prev) => [...prev, ...aceitos]);
       toast.success(`${aceitos.length} arquivo(s) adicionado(s) à fila de captura`, {
-        description: "Revise os metadados abaixo e clique em Capturar no SIGAD.",
+        description: "Revise os metadados abaixo ou clique em 'Sugerir Metadados' e confirme em Capturar no SIGAD.",
       });
     }
   }
@@ -1245,6 +1296,133 @@ export function TelaUpload({
                 {totalMarcadosUnificados} de {totalFilaUnificada} marcado(s) para captura
               </span>
             </div>
+
+            {/* BARRA DE AUTOMAÇÃO HÍBRIDA (HERANÇA ARRANJO/DIGITALIH + OCR/LGPD + OLLAMA LOCAL COM REVISÃO HUMANA) */}
+            <BarraAutomacaoMetadadosIa
+              alvo={alvoAnaliseIa}
+              arranjoNoIdAtual={modoClassificacao === "ARRANJO_FCJA" ? arranjoNoIdSel : ""}
+              onAplicarSugestoes={(s) => {
+                // Aba 1
+                if (s.anoProducao && ANOS.includes(s.anoProducao)) {
+                  const novaData = `${s.anoProducao}${cadData.slice(4)}`;
+                  setCadData(novaData);
+                  setPendentes((prev) => prev.map((p) => (p.sel ? { ...p, data: novaData } : p)));
+                }
+                if (s.dataDocumentoOriginal) setCadDataDocOriginal(s.dataDocumentoOriginal);
+                if (s.tipologia) {
+                  setCadTipo(s.tipologia);
+                  setPendentes((prev) => prev.map((p) => (p.sel ? { ...p, tipo: s.tipologia! } : p)));
+                }
+                if (s.genero) setCadGenero(s.genero);
+                if (s.meio) setCadMeio(s.meio);
+                if (s.autor) {
+                  setCadAutor(s.autor);
+                  setPendentes((prev) => prev.map((p) => (p.sel ? { ...p, autor: s.autor! } : p)));
+                }
+                if (s.redator) setCadRedator(s.redator);
+                if (s.originador) setCadOriginador(s.originador);
+                if (s.destinatario) setCadDestinatario(s.destinatario);
+                if (s.descricao) {
+                  setCadDescricaoContextual(s.descricao);
+                  setPendentes((prev) =>
+                    prev.map((p) => (p.sel ? { ...p, descricaoContextual: s.descricao! } : p))
+                  );
+                }
+
+                // Aba 2
+                if (s.nucleo) {
+                  const novaSiglaNuc = s.sigla || SIGLA_POR_NUCLEO[s.nucleo] || cadSigla;
+                  setCadNucleo(s.nucleo);
+                  setCadSigla(novaSiglaNuc);
+                  setPendentes((prev) =>
+                    prev.map((p) => (p.sel ? { ...p, nucleo: s.nucleo!, sigla: novaSiglaNuc } : p))
+                  );
+                }
+                if (s.nivelDescricao) setCadNivelDescricao(s.nivelDescricao);
+                if (s.dossieId) {
+                  setCadDossieId(s.dossieId);
+                  setPendentes((prev) => prev.map((p) => (p.sel ? { ...p, dossieId: s.dossieId! } : p)));
+                }
+                if (s.arranjoNoId) {
+                  const noObj = nosArranjo.find((n) => n.id === s.arranjoNoId);
+                  if (noObj) {
+                    setModoClassificacao("ARRANJO_FCJA");
+                    setFiltroUnidadeArranjo(noObj.unidadeInformacao);
+                    setArranjoNoIdSel(noObj.id);
+                    setCadTipoAtividade("Atividade-Fim");
+                    setCadCodigo(noObj.codearqCompleto);
+                    setCadDescricao(noObj.caminhoHierarquico);
+                    setCadSigla(noObj.codearqCompleto);
+                    setPendentes((prev) =>
+                      prev.map((p) =>
+                        p.sel
+                          ? {
+                              ...p,
+                              tipoAtividade: "Atividade-Fim",
+                              codigo: noObj.codearqCompleto,
+                              descricao: noObj.caminhoHierarquico,
+                              sigla: noObj.codearqCompleto,
+                            }
+                          : p
+                      )
+                    );
+                  }
+                } else if (s.codigoClassificacaoPcd) {
+                  const tpAtiv = s.tipoAtividade || "Atividade-Fim";
+                  setCadTipoAtividade(tpAtiv);
+                  setModoClassificacao(tpAtiv === "Atividade-Meio" ? "PCD_MEIO" : "PCD_FIM");
+                  setCadCodigo(s.codigoClassificacaoPcd);
+                  setCadDescricao(s.descricaoCodigoPcd || "");
+                  setPendentes((prev) =>
+                    prev.map((p) =>
+                      p.sel
+                        ? {
+                            ...p,
+                            tipoAtividade: tpAtiv,
+                            codigo: s.codigoClassificacaoPcd!,
+                            descricao: s.descricaoCodigoPcd || "",
+                          }
+                        : p
+                    )
+                  );
+                }
+
+                // Aba 3
+                if (s.statusDocumento) {
+                  setCadStatusDoc(s.statusDocumento);
+                  setPendentes((prev) =>
+                    prev.map((p) => (p.sel ? { ...p, statusDocumento: s.statusDocumento! } : p))
+                  );
+                }
+                if (s.pontosAcesso) setCadPontosAcesso(s.pontosAcesso);
+                if (s.nivelAcesso) {
+                  setCadNivelAcesso(s.nivelAcesso);
+                  setPendentes((prev) =>
+                    prev.map((p) => (p.sel ? { ...p, nivelAcesso: s.nivelAcesso! } : p))
+                  );
+                }
+                if (s.hipoteseLegal) {
+                  setCadHipoteseLegal(s.hipoteseLegal);
+                  setPendentes((prev) =>
+                    prev.map((p) => (p.sel ? { ...p, hipoteseLegal: s.hipoteseLegal! } : p))
+                  );
+                }
+                if (s.previsaoDesclassificacao) setCadPrevisaoDesclassificacao(s.previsaoDesclassificacao);
+                if (s.localizacaoFisica) setCadLocalizacaoFisica(s.localizacaoFisica);
+                if (s.suporteFisico) setCadSuporteFisico(s.suporteFisico);
+                if (s.quantidadeItensFisicos) setCadQuantidadeItensFisicos(s.quantidadeItensFisicos);
+                if (s.observacaoDescritiva) setCadObservacaoDescritiva(s.observacaoDescritiva);
+
+                // Aba 4
+                if (s.estadoConservacao) setCadEstadoConservacao(s.estadoConservacao);
+                if (s.perfilQuadro2) setCadPerfilQuadro2(s.perfilQuadro2);
+                if (s.setorOrigem) setCadSetorOrigem(s.setorOrigem);
+                if (s.sistemaIluminacao) setCadSistemaIluminacao(s.sistemaIluminacao);
+                if (typeof s.higienizadoDesmetalizado === "boolean") {
+                  setCadHigienizado(s.higienizadoDesmetalizado);
+                }
+              }}
+            />
 
             {/* NAVEGAÇÃO EM 4 ABAS ESPELHADAS COM A EDIÇÃO DE METADADOS */}
             <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-3">

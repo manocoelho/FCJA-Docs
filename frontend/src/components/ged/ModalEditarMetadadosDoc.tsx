@@ -43,6 +43,7 @@ import {
   PERFIS_QUADRO2_FALLBACK,
   SISTEMAS_ILUMINACAO_OPCOES,
 } from "@/lib/digitalih-workflow-api";
+import { BarraAutomacaoMetadadosIa } from "@/components/ged/BarraAutomacaoMetadadosIa";
 
 interface ModalEditarMetadadosDocProps {
   doc: Doc | null;
@@ -281,6 +282,65 @@ export function ModalEditarMetadadosDoc({
             )}
           </DialogTitle>
         </DialogHeader>
+
+        {doc && (
+          <BarraAutomacaoMetadadosIa
+            alvo={{
+              tipo: "documento_acervo",
+              docId: doc.id,
+              rotuloArquivo: doc.nome,
+            }}
+            arranjoNoIdAtual={arranjoNoId === "NENHUM" ? "" : arranjoNoId}
+            onAplicarSugestoes={(s) => {
+              if (s.tituloSugerido && !doc.nome.startsWith("BR_PB_FCJA")) setNome(s.tituloSugerido);
+              if (s.anoProducao && s.anoProducao > 1800) setAno(s.anoProducao);
+              if (s.dataDocumentoOriginal) setDataDocOriginal(s.dataDocumentoOriginal);
+              if (s.tipologia) setCategoria(s.tipologia);
+              if (s.genero) setGenero(s.genero);
+              if (s.meio) setMeio(s.meio);
+              if (s.autor) setAutor(s.autor);
+              if (s.redator) setRedator(s.redator);
+              if (s.originador) setOriginador(s.originador);
+              if (s.destinatario) setDestinatario(s.destinatario);
+              if (s.descricao) setDescricao(s.descricao);
+              if (s.nucleo) {
+                setNucleo(s.nucleo);
+                if (s.sigla) setSigla(s.sigla.slice(0, 100));
+              }
+              if (s.tipoAtividade) setTipoAtividade(s.tipoAtividade);
+              if (s.nivelDescricao) setNivelDescricao(s.nivelDescricao);
+              if (s.dossieId) setDossieId(s.dossieId);
+              if (s.arranjoNoId) {
+                setArranjoNoId(s.arranjoNoId);
+                if (s.unidadeInformacao) setUnidadeInformacao(s.unidadeInformacao);
+                if (s.codearqCompleto) {
+                  setCodigoClassificacao(s.codearqCompleto.slice(0, 50));
+                  setSigla(s.codearqCompleto.slice(0, 100));
+                }
+                if (s.caminhoHierarquico) setDescricaoCodigo(s.caminhoHierarquico.slice(0, 255));
+              } else if (s.codigoClassificacaoPcd) {
+                setCodigoClassificacao(s.codigoClassificacaoPcd.slice(0, 50));
+                if (s.descricaoCodigoPcd) setDescricaoCodigo(s.descricaoCodigoPcd.slice(0, 255));
+              }
+              if (s.statusDocumento) setStatusDocumento(s.statusDocumento);
+              if (s.pontosAcesso) setPontosAcesso(s.pontosAcesso);
+              if (s.nivelAcesso) setNivelAcesso(s.nivelAcesso);
+              if (s.hipoteseLegal) setHipoteseLegal(s.hipoteseLegal);
+              if (s.previsaoDesclassificacao) setPrevisaoDesclassificacao(s.previsaoDesclassificacao);
+              if (s.localizacaoFisica) setLocalizacaoFisica(s.localizacaoFisica);
+              if (s.suporteFisico) setSuporteFisico(s.suporteFisico);
+              if (s.quantidadeItensFisicos) setQuantidadeItensFisicos(s.quantidadeItensFisicos);
+              if (s.observacaoDescritiva) setObservacaoDescritiva(s.observacaoDescritiva);
+              if (s.estadoConservacao) setEstadoConservacao(s.estadoConservacao);
+              if (s.perfilQuadro2) setPerfilQuadro2(s.perfilQuadro2);
+              if (s.setorOrigem) setSetorOrigem(s.setorOrigem);
+              if (s.sistemaIluminacao) setSistemaIluminacao(s.sistemaIluminacao);
+              if (typeof s.higienizadoDesmetalizado === "boolean") {
+                setHigienizado(s.higienizadoDesmetalizado);
+              }
+            }}
+          />
+        )}
 
         {/* Navegação em 4 Abas */}
         <div className="flex flex-wrap gap-1.5 border-b pb-3">
