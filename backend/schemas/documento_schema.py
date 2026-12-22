@@ -76,6 +76,14 @@ class RelacaoDocumentoSchema(BaseModel):
     nota: str = ""
 
 
+class MovimentacaoFisicaSchema(BaseModel):
+    acao: str = "EMPRESTIMO_CONSULTA"  # EMPRESTIMO_CONSULTA | ENVIO_RESTAURACAO | DEVOLUCAO_ACERVO | ATUALIZAR_LOCALIZACAO
+    localizacao_fisica: str = ""
+    solicitante: str = ""
+    finalidade: str = ""
+    prazo_devolucao: str = ""
+
+
 class AssinaturaEletronicaSchema(BaseModel):
     senha_confirmacao: str
     motivo_assinatura: str = "Aprovação / Autenticação Arquivística"

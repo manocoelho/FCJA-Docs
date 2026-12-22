@@ -49,6 +49,7 @@ import {
   ModalConfirmacaoAcaoSigad,
   useConfirmacaoSigad,
 } from "@/components/ged/ModalConfirmacaoAcaoSigad";
+import { ModalCapturaFisicoHibrido } from "@/components/ged/ModalCapturaFisicoHibrido";
 import { PainelDigitalihWorkflowCq } from "@/components/ged/PainelDigitalihWorkflowCq";
 import { BandejaDigitalizadoras } from "@/components/ged/BandejaDigitalizadoras";
 import {
@@ -296,6 +297,7 @@ export function TelaUpload({
 
   const [filtrosUpload, setFiltrosUpload] = useState<Filtros>(INICIAL);
   const [modalFiltrosUpload, setModalFiltrosUpload] = useState(false);
+  const [modalFisicoHibrido, setModalFisicoHibrido] = useState(false);
   const [agruparComoDocumentoComposto, setAgruparComoDocumentoComposto] = useState(false);
 
   // Estados da Bandeja Unificada das Digitalizadoras (OmniScan 12, BookTEK 5, CZUR)
@@ -1056,6 +1058,14 @@ export function TelaUpload({
             <FileSpreadsheet className="h-4 w-4 text-emerald-700" />
             Planilha CQ — Apêndice 1 (.xlsx)
           </a>
+          <Button
+            variant="outline"
+            onClick={() => setModalFisicoHibrido(true)}
+            className="gap-2 border-amber-300 bg-amber-50/70 text-amber-900 hover:bg-amber-100"
+          >
+            <Archive className="h-4 w-4 text-amber-700" />
+            Registrar Documento Físico / Híbrido
+          </Button>
           {onAbrirEditor && (
             <Button
               variant="outline"
@@ -1449,6 +1459,7 @@ export function TelaUpload({
                       <SelectContent>
                         <SelectItem value="DIGITAL">Digital (Nato-digital ou Representante)</SelectItem>
                         <SelectItem value="HIBRIDO">Híbrido (Físico + Digital)</SelectItem>
+                        <SelectItem value="NAO_DIGITAL">Não Digital (Apenas Físico)</SelectItem>
                       </SelectContent>
                     </Select>
                   </div>
@@ -2461,6 +2472,13 @@ export function TelaUpload({
           </Button>
         </DialogContent>
       </Dialog>
+
+      <ModalCapturaFisicoHibrido
+        aberto={modalFisicoHibrido}
+        onFechar={() => setModalFisicoHibrido(false)}
+        dossiesAbertos={dossiesAbertos}
+        onCapturado={(novoDoc) => onDocsUploaded([novoDoc])}
+      />
 
       <PainelDigitalihWorkflowCq
         aberto={modalDigitalih}

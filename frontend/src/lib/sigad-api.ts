@@ -496,3 +496,52 @@ export async function removerRelacaoDocumento(
   }
   return payload;
 }
+
+export async function capturarDocumentoFisicoHibrido(
+  formData: FormData
+): Promise<Record<string, unknown>> {
+  const res = await fetch(`${API_BASE_URL}/api/documentos/fisico-hibrido`, {
+    method: "POST",
+    headers: obterHeadersAuth(),
+    body: formData,
+  });
+  const payload = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(
+      payload.detail || "Não foi possível registrar o documento físico/híbrido no SIGAD"
+    );
+  }
+  return payload;
+}
+
+export async function registrarMovimentacaoFisica(
+  docId: string,
+  dados: {
+    acao: "EMPRESTIMO_CONSULTA" | "ENVIO_RESTAURACAO" | "DEVOLUCAO_ACERVO" | "ATUALIZAR_LOCALIZACAO";
+    localizacao_fisica?: string;
+    solicitante?: string;
+    finalidade?: string;
+    prazo_devolucao?: string;
+  }
+): Promise<{
+  sucesso: boolean;
+  documentoId: string;
+  meio: string;
+  localizacaoFisica: string;
+  statusGuardaFisica: string;
+  detalheMovimentacaoFisica: string;
+}> {
+  const res = await fetch(
+    `${API_BASE_URL}/api/documentos/${encodeURIComponent(docId)}/movimentacao-fisica`,
+    {
+      method: "POST",
+      headers: obterHeadersAuth({ "Content-Type": "application/json" }),
+      body: JSON.stringify(dados),
+    }
+  );
+  const payload = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(payload.detail || "Não foi possível registrar a movimentação física");
+  }
+  return payload;
+}

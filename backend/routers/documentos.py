@@ -20,6 +20,7 @@ from schemas.documento_schema import (
     AssinaturaEletronicaSchema,
     DocUpdateSchema,
     EliminacaoLoteSchema,
+    MovimentacaoFisicaSchema,
     ReclassificacaoDocumentoSchema,
     RegistroAcessoDocumentoSchema,
     RelacaoDocumentoSchema,
@@ -33,8 +34,10 @@ from services.assinatura_versao_lgpd_service import (
 )
 from services.componentes_fisico_service import (
     adicionar_componente_digital_documento,
+    capturar_documento_fisico_ou_hibrido,
     listar_componentes_documento,
     parse_relacoes_documento,
+    registrar_movimentacao_fisica_documento,
     remover_componente_digital_anexo,
     remover_relacao_entre_documentos,
     serializar_componente,
@@ -1483,6 +1486,112 @@ def delete_relacao_documento(
             db=db,
             doc_origem_id=doc_id,
             doc_alvo_id=alvo_id,
+            usuario_responsavel=agente["nome"],
+            papel_usuario=agente["papel"],
+            ip_origem=ip_cliente,
+        )
+
+
+@router.post("/api/documentos/fisico-hibrido")
+def post_capturar_documento_fisico_hibrido(
+    nome: str = Form(...),
+    meio: str = Form("NAO_DIGITAL"),
+    localizacao_fisica: str = Form(...),
+    suporte_fisico: str = Form("Papel"),
+    quantidade_itens_fisicos: str = Form("1 item físico"),
+    tipo_atividade: str = Form("Atividade-Fim"),
+    codigo_classificacao: str = Form("FIM.100.01.001"),
+    descricao_codigo: str = Form(""),
+    descricao: str = Form(""),
+    categoria: str = Form("Manuscrito / Documento Físico"),
+    genero: str = Form("Textual"),
+    ano: int = Form(2026),
+    nucleo: str = Form(...),
+    sigla: str = Form(""),
+    dossie_id: str = Form(""),
+    autor: str = Form("Fundação Casa de José Américo (FCJA)"),
+    status_documento: str = Form("ORIGINAL"),
+    nivel_acesso: str = Form("OSTENSIVO"),
+    hipotese_legal: str = Form(""),
+    file: Optional[UploadFile] = File(None),
+    authorization: Optional[str] = Header(None),
+    request: Request = None,
+):
+    """
+    Requisitos Obrigatórios e-ARQ Brasil v2 (2.4.1 a 2.4.4, 3.4.1 a 3.4.3 e 5.5.1):
+    Captura no SIGAD um documento Não Digital (físico, sem binário) ou Híbrido (físico + digital),
+    gerando NUP, classificação PCD, temporalidade TTD e topografia física obrigatória.
+    """
+    agente = extrair_agente_requisicao(authorization=authorization, papel_fallback="arquivista")
+    exigir_papeis(
+        agente,
+        {"auxiliar", "arquivista", "admin"},
+        "Captura de Documento Não Digital (Físico) ou Híbrido (e-ARQ 2.4 / 5.5)",
+    )
+    base_atual = get_base_url(request)
+    ip_cliente = get_ip_cliente(request)
+
+    with database.SessionLocal() as db:
+        return capturar_documento_fisico_ou_hibrido(
+            db=db,
+            dados={
+                "nome": nome,
+                "meio": meio,
+                "localizacao_fisica": localizacao_fisica,
+                "suporte_fisico": suporte_fisico,
+                "quantidade_itens_fisicos": quantidade_itens_fisicos,
+                "tipo_atividade": tipo_atividade,
+                "codigo_classificacao": codigo_classificacao,
+                "descricao_codigo": descricao_codigo,
+                "descricao": descricao,
+                "categoria": categoria,
+                "genero": genero,
+                "ano": ano,
+                "nucleo": nucleo,
+                "sigla": sigla,
+                "dossie_id": dossie_id,
+                "autor": autor,
+                "status_documento": status_documento,
+                "nivel_acesso": nivel_acesso,
+                "hipotese_legal": hipotese_legal,
+            },
+            upload_file=file,
+            pasta_arquivos=database.PASTA_ARQUIVOS,
+            base_url=base_atual,
+            usuario_responsavel=agente["nome"],
+            papel_usuario=agente["papel"],
+            ip_origem=ip_cliente,
+        )
+
+
+@router.post("/api/documentos/{doc_id}/movimentacao-fisica")
+def post_movimentacao_fisica_documento(
+    doc_id: str,
+    dados: MovimentacaoFisicaSchema,
+    authorization: Optional[str] = Header(None),
+    request: Request = None,
+):
+    agente = extrair_agente_requisicao(authorization=authorization, papel_fallback="arquivista")
+    exigir_papeis(
+        agente,
+        {"auxiliar", "arquivista", "admin"},
+        "Controle de Localização e Empréstimo de Acervo Físico/Híbrido (e-ARQ 5.5.3)",
+    )
+    ip_cliente = get_ip_cliente(request)
+
+    with database.SessionLocal() as db:
+        doc = db.query(DocumentoModel).filter(DocumentoModel.id == doc_id).first()
+        if not doc:
+            raise HTTPException(status_code=404, detail="Documento não encontrado")
+
+        return registrar_movimentacao_fisica_documento(
+            db=db,
+            doc=doc,
+            acao=dados.acao,
+            localizacao_fisica=dados.localizacao_fisica,
+            solicitante=dados.solicitante,
+            finalidade=dados.finalidade,
+            prazo_devolucao=dados.prazo_devolucao,
             usuario_responsavel=agente["nome"],
             papel_usuario=agente["papel"],
             ip_origem=ip_cliente,

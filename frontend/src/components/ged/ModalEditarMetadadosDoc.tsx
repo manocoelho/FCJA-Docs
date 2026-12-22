@@ -443,6 +443,7 @@ export function ModalEditarMetadadosDoc({
                   <SelectContent>
                     <SelectItem value="DIGITAL">Digital (Nato-digital ou Representante)</SelectItem>
                     <SelectItem value="HIBRIDO">Híbrido (Físico + Digital)</SelectItem>
+                    <SelectItem value="NAO_DIGITAL">Não Digital (Apenas Físico)</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
