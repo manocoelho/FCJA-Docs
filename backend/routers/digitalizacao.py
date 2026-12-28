@@ -100,6 +100,8 @@ class CapturarLoteBandejaSchema(BaseModel):
     perfilQuadro2: Optional[str] = ""
     sistemaIluminacao: Optional[str] = "Iluminação Planetária LED Controlada (Digitalih)"
     padronizarNomesCodearq: Optional[bool] = False
+    padronizarPelaSiglaNucleo: Optional[bool] = False
+    siglaNucleoPadronizacao: Optional[str] = ""
 
 
 class RegistroControleQualidadeSchema(BaseModel):

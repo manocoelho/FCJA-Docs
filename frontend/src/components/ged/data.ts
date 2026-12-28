@@ -424,6 +424,50 @@ export const METADADOS_NUCLEOS: MetadadosNucleoItem[] = [
 export const NUCLEOS = ["Todos", ...METADADOS_NUCLEOS.map((n) => n.nome)];
 export const ANOS = [2022, 2023, 2024, 2025, 2026, 2027];
 
+export const TIPOLOGIAS_ACERVO_FCJA = [
+  "Manuscrito",
+  "Correspondência / Carta",
+  "Fotografia",
+  "Negativo Fotográfico / Diapositivo",
+  "Planta / Mapa Cartográfico",
+  "Gravura / Cartaz / Desenho",
+  "Microfilme / Microficha",
+] as const;
+
+export function obterTipologiasDocumentaisUnificadas(
+  tipologiasMeio: readonly string[]
+): string[] {
+  return Array.from(new Set<string>([...TIPOLOGIAS_ACERVO_FCJA, ...tipologiasMeio]));
+}
+
+/**
+ * Deriva automaticamente o ano de exercício/protocolo no SIGAD (2022–2027) a partir
+ * do campo único "Data(s) / Ano de Produção (Quadro 4)", preservando notações históricas
+ * (ex.: "1930", "[1924?]", "1921-1926") em `dataDocumentoOriginal` sem ocultar o registro
+ * nos filtros cronológicos do Dashboard e da Tabela do Acervo.
+ */
+export function derivarAnoProtocoloSigad(
+  dataDocumentoOriginal: string,
+  anoFallback?: number
+): number {
+  const anoAtual = new Date().getFullYear();
+  const anoPadrao =
+    anoFallback && anoFallback >= 1800
+      ? anoFallback
+      : ANOS.includes(anoAtual)
+      ? anoAtual
+      : ANOS[ANOS.length - 1]!;
+
+  const matches = (dataDocumentoOriginal || "").match(/\b(18\d{2}|19\d{2}|20\d{2})\b/g);
+  if (matches) {
+    for (const m of matches) {
+      const n = Number(m);
+      if (ANOS.includes(n)) return n;
+    }
+  }
+  return anoPadrao;
+}
+
 export const TIPO_POR_CATEGORIA: Record<string, string> = {
   Relatório: "Relatórios",
   Planilha: "Planilhas",

@@ -17,6 +17,7 @@ from services.quadro_arranjo_service import (
     excluir_no_quadro_arranjo,
     listar_quadro_arranjo,
     sugerir_nomes_lote_codearq,
+    sugerir_nomes_lote_sigla_nucleo,
 )
 
 router = APIRouter()
@@ -40,6 +41,12 @@ class NoQuadroArranjoSchema(BaseModel):
 
 class SugerirNomesCodearqSchema(BaseModel):
     noId: str
+    arquivos: List[str]
+
+
+class SugerirNomesSiglaNucleoSchema(BaseModel):
+    siglaNucleo: str
+    nucleo: Optional[str] = ""
     arquivos: List[str]
 
 
@@ -142,6 +149,21 @@ def post_sugerir_nomes_codearq(dados: SugerirNomesCodearqSchema):
             return sugerir_nomes_lote_codearq(db=db, no_id=dados.noId, arquivos=dados.arquivos)
         except ValueError as e:
             raise HTTPException(status_code=404, detail=str(e))
+
+
+@router.post("/api/arranjo/sugerir-nomes-sigla-nucleo")
+def post_sugerir_nomes_sigla_nucleo(dados: SugerirNomesSiglaNucleoSchema):
+    """Gera automaticamente os nomes padronizados pela Sigla do Núcleo Produtor (ex.: BR_PB_FCJA_..._NAFCJA_0001.ext)."""
+    with database.SessionLocal() as db:
+        try:
+            return sugerir_nomes_lote_sigla_nucleo(
+                db=db,
+                sigla_nucleo=dados.siglaNucleo,
+                arquivos=dados.arquivos,
+                nucleo=dados.nucleo or "",
+            )
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
 
 
 @router.post("/api/arranjo/diagnosticar-nome")

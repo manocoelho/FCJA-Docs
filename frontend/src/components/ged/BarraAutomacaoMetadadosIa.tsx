@@ -198,14 +198,14 @@ export function BarraAutomacaoMetadadosIa({
       }
     };
 
-    // Aba 1 — Identificação & Contexto
-    if (s.anoProducao && s.anoProducao > 1800) {
-      add("anoProducao", "Ano de Produção", "Aba 1", String(s.anoProducao));
+    // Aba 1 — Identificação & Contexto (Data/Ano consolidado sem repetição)
+    if (s.dataDocumentoOriginal && s.dataDocumentoOriginal.trim()) {
+      add("dataDocumentoOriginal", "Data(s) / Ano de Produção", "Aba 1", s.dataDocumentoOriginal);
+    } else if (s.anoProducao && s.anoProducao > 1800) {
+      add("anoProducao", "Data(s) / Ano de Produção", "Aba 1", String(s.anoProducao));
     }
-    add("dataDocumentoOriginal", "Data(s) do Original", "Aba 1", s.dataDocumentoOriginal);
     add("tipologia", "Tipologia Documental", "Aba 1", s.tipologia);
     add("genero", "Gênero Documental", "Aba 1", s.genero);
-    add("meio", "Meio Arquivístico", "Aba 1", s.meio === "HIBRIDO" ? "Híbrido / Digitalizado" : "Digital (Nato-digital)");
     add("autor", "Autor / Produtor", "Aba 1", s.autor);
     add("redator", "Redator", "Aba 1", s.redator);
     add("originador", "Originador / Órgão Remetente", "Aba 1", s.originador);
@@ -214,9 +214,11 @@ export function BarraAutomacaoMetadadosIa({
 
     // Aba 2 — Arranjo, PCD, Núcleo & Dossiê
     if (s.nucleo) {
-      add("nucleo", "Núcleo Produtor & Sigla", "Aba 2", `${s.nucleo}${s.sigla ? ` (${s.sigla})` : ""}`);
+      add("nucleo", "Núcleo Produtor", "Aba 2", s.nucleo);
     }
-    add("tipoAtividade", "Tipo de Atividade (PCD)", "Aba 2", s.tipoAtividade);
+    if (!(s.codearqCompleto && s.arranjoNoId) && !s.codigoClassificacaoPcd) {
+      add("tipoAtividade", "Tipo de Atividade (PCD)", "Aba 2", s.tipoAtividade);
+    }
     add("nivelDescricao", "Nível de Descrição (NOBRADE)", "Aba 2", s.nivelDescricao);
     if (s.codearqCompleto && s.arranjoNoId) {
       add(
@@ -237,8 +239,14 @@ export function BarraAutomacaoMetadadosIa({
       add("dossieId", "Dossiê / Processo Aberto Compatível", "Aba 2", s.dossieRotulo || s.dossieId);
     }
 
-    // Aba 3 — Acesso (LAI/LGPD) & Físico
+    // Aba 3 — Acesso (LAI/LGPD) & Suporte Físico
     add("statusDocumento", "Status Diplomático", "Aba 3", s.statusDocumento);
+    add(
+      "meio",
+      "Meio / Natureza do Suporte",
+      "Aba 3",
+      s.meio === "HIBRIDO" ? "Digitalizado / Híbrido (Com original físico)" : "Nato-Digital (Somente digital)"
+    );
     add("pontosAcesso", "Pontos de Acesso (3–5 termos)", "Aba 3", s.pontosAcesso);
     if (s.indicioDadosPessoaisLgpd || s.nivelAcesso !== "OSTENSIVO") {
       add("nivelAcesso", "Nível de Acesso (LAI/LGPD)", "Aba 3", s.nivelAcesso);
@@ -268,16 +276,21 @@ export function BarraAutomacaoMetadadosIa({
       if (!ativo) continue;
       const key = k as keyof SugestoesMetadadosIa;
       (selecionados as Record<string, unknown>)[key] = s[key];
+      if (key === "dataDocumentoOriginal" && s.anoProducao) {
+        selecionados.anoProducao = s.anoProducao;
+      }
       if (key === "arranjoNoId") {
         selecionados.codearqCompleto = s.codearqCompleto;
         selecionados.caminhoHierarquico = s.caminhoHierarquico;
         selecionados.unidadeInformacao = s.unidadeInformacao;
+        if (s.tipoAtividade) selecionados.tipoAtividade = s.tipoAtividade;
       }
       if (key === "nucleo" && s.sigla) {
         selecionados.sigla = s.sigla;
       }
-      if (key === "codigoClassificacaoPcd" && s.descricaoCodigoPcd) {
-        selecionados.descricaoCodigoPcd = s.descricaoCodigoPcd;
+      if (key === "codigoClassificacaoPcd") {
+        if (s.descricaoCodigoPcd) selecionados.descricaoCodigoPcd = s.descricaoCodigoPcd;
+        if (s.tipoAtividade) selecionados.tipoAtividade = s.tipoAtividade;
       }
       if (key === "dossieId" && s.dossieRotulo) {
         selecionados.dossieRotulo = s.dossieRotulo;

@@ -39,7 +39,10 @@ from services.controle_qualidade_service import (
 )
 from services.fixidade_service import calcular_hash_sha256, identificar_formato_e_genero
 from services.metrologia_optica_service import calcular_dimensoes_fisicas_arquivo
-from services.nomenclatura_codearq_service import gerar_nome_representante_digital_codearq
+from services.nomenclatura_codearq_service import (
+    gerar_nome_representante_digital_codearq,
+    sanitizar_segmento_codearq,
+)
 from services.protocolo_service import gerar_numero_protocolo
 from services.temporalidade_service import calcular_temporalidade_documento
 
@@ -509,6 +512,27 @@ def capturar_lote_bandeja_no_sigad(
         or "Iluminação Planetária LED Controlada (Digitalih)"
     )
     padronizar_codearq = bool(metadados.get("padronizarNomesCodearq", False))
+    padronizar_sigla_nucleo = bool(metadados.get("padronizarPelaSiglaNucleo", False))
+    sigla_nucleo_pad = sanitizar_segmento_codearq(
+        str(metadados.get("siglaNucleoPadronizacao") or "")
+    )
+    seq_nucleo_atual = 1
+    if padronizar_sigla_nucleo and sigla_nucleo_pad:
+        padrao_seq_nuc = re.compile(
+            rf"^{re.escape(sigla_nucleo_pad)}_(\d+)(?:\.[A-Za-z0-9]+)?$",
+            re.IGNORECASE,
+        )
+        existentes_nuc = (
+            db.query(DocumentoModel.nome)
+            .filter(DocumentoModel.nome.ilike(f"{sigla_nucleo_pad}_%"))
+            .all()
+        )
+        maior_seq_nuc = 0
+        for (nm_doc,) in existentes_nuc:
+            m_nuc = padrao_seq_nuc.match(str(nm_doc or "").strip())
+            if m_nuc:
+                maior_seq_nuc = max(maior_seq_nuc, int(m_nuc.group(1)))
+        seq_nucleo_atual = max(1, maior_seq_nuc + 1, len(existentes_nuc) + 1)
 
     no_arranjo = None
     if arranjo_no_id_raw and arranjo_no_id_raw not in ("null", "None", "NENHUM"):
@@ -565,7 +589,16 @@ def capturar_lote_bandeja_no_sigad(
 
     for idx, (iid, abs_origem, ext_real, cod_maq, fator_cal) in enumerate(arquivos_validados, start=1):
         nome_orig = os.path.basename(abs_origem)
-        if padronizar_codearq and no_arranjo is not None:
+        if padronizar_sigla_nucleo and sigla_nucleo_pad:
+            nome_escolhido = gerar_nome_representante_digital_codearq(
+                codearq_base=sigla_nucleo_pad,
+                sequencial=seq_nucleo_atual,
+                ext=ext_real,
+            )
+            seq_nucleo_atual += 1
+            if no_arranjo is not None:
+                no_arranjo.proximo_sequencial_item = (no_arranjo.proximo_sequencial_item or 1) + 1
+        elif padronizar_codearq and no_arranjo is not None:
             seq_item = max(1, int(no_arranjo.proximo_sequencial_item or 1))
             nome_escolhido = gerar_nome_representante_digital_codearq(
                 codearq_base=no_arranjo.codearq_completo,

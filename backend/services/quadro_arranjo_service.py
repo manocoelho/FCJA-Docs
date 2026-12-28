@@ -5,6 +5,7 @@ Gerencia a árvore hierárquica das 3 Unidades de Informação da FCJA (Arquivo,
 com cálculo automático do CODEARQ (BR_PB_FCJA_...) e numeração sequencial de itens com zeros à esquerda.
 """
 
+import re
 import uuid
 from datetime import datetime
 from typing import Any, Dict, List, Optional
@@ -502,6 +503,54 @@ def sugerir_nomes_lote_codearq(
     return {
         "noId": no.id,
         "codearqBase": no.codearq_completo,
+        "sequencialInicial": inicio,
+        "sugestoes": sugestoes,
+    }
+
+
+def sugerir_nomes_lote_sigla_nucleo(
+    db: Session,
+    sigla_nucleo: str,
+    arquivos: List[str],
+    nucleo: str = "",
+) -> Dict[str, Any]:
+    """
+    Sugere nomes padronizados pelo Apêndice 1 a partir da Sigla do Núcleo Produtor
+    (ex.: BR_PB_FCJA_GEDA_GOP_PPMD_NAFCJA_0001.xlsx), calculando automaticamente o próximo
+    sequencial livre com base nos documentos já capturados com esse prefixo no acervo.
+    """
+    prefixo = sanitizar_segmento_codearq(sigla_nucleo or "")
+    if not prefixo:
+        raise ValueError("Selecione um Núcleo Produtor válido com sigla definida.")
+
+    padrao_seq = re.compile(rf"^{re.escape(prefixo)}_(\d+)(?:\.[A-Za-z0-9]+)?$", re.IGNORECASE)
+    docs_existentes = (
+        db.query(DocumentoModel.nome)
+        .filter(DocumentoModel.nome.ilike(f"{prefixo}_%"))
+        .all()
+    )
+
+    maior_seq = 0
+    for (nome_doc,) in docs_existentes:
+        m = padrao_seq.match(str(nome_doc or "").strip())
+        if m:
+            maior_seq = max(maior_seq, int(m.group(1)))
+
+    inicio = max(1, maior_seq + 1, len(docs_existentes) + 1)
+
+    sugestoes: List[Dict[str, str]] = []
+    for idx, nome_orig in enumerate(arquivos):
+        ext = (nome_orig.rsplit(".", 1)[-1] if "." in nome_orig else "pdf").lower()
+        novo_nome = gerar_nome_representante_digital_codearq(
+            codearq_base=prefixo,
+            sequencial=inicio + idx,
+            ext=ext,
+        )
+        sugestoes.append({"original": nome_orig, "padronizadoSiglaNucleo": novo_nome})
+
+    return {
+        "nucleo": nucleo,
+        "siglaBase": prefixo,
         "sequencialInicial": inicio,
         "sugestoes": sugestoes,
     }

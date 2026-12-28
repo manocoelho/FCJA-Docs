@@ -28,8 +28,10 @@ import {
   SIGLA_POR_NUCLEO,
   STATUS_DOCUMENTO_OPCOES,
   SUPORTES_FISICOS_OPCOES,
+  obterTipologiasDocumentaisUnificadas,
   type Doc,
 } from "@/components/ged/data";
+import { TIPOLOGIAS_MEIO } from "@/components/ged/codigos";
 import {
   ModalConfirmacaoAcaoSigad,
   useConfirmacaoSigad,
@@ -55,7 +57,8 @@ export function ModalCapturaFisicoHibrido({
   const [localizacaoFisica, setLocalizacaoFisica] = useState("");
   const [suporteFisico, setSuporteFisico] = useState<string>(SUPORTES_FISICOS_OPCOES[1]);
   const [quantidadeItens, setQuantidadeItens] = useState("1 documento / caderno");
-  const [categoria, setCategoria] = useState("Manuscrito / Acervo Físico");
+  const [categoria, setCategoria] = useState("Manuscrito");
+  const tipologiasUnificadas = obterTipologiasDocumentaisUnificadas(TIPOLOGIAS_MEIO);
   const [ano, setAno] = useState<string>(String(new Date().getFullYear()));
   const [nucleo, setNucleo] = useState<string>(NUCLEOS[1]!);
   const [codigoClasse, setCodigoClasse] = useState<string>("FIM.100.01.001");
@@ -317,13 +320,19 @@ export function ModalCapturaFisicoHibrido({
                 />
               </div>
               <div className="space-y-1">
-                <Label className="text-xs">Espécie / Tipologia</Label>
-                <Input
-                  value={categoria}
-                  onChange={(e) => setCategoria(e.target.value)}
-                  placeholder="Ex: Manuscrito, Partitura, Fotografia..."
-                  className="bg-white text-xs"
-                />
+                <Label className="text-xs">Tipologia Documental</Label>
+                <Select value={categoria} onValueChange={setCategoria}>
+                  <SelectTrigger className="bg-white text-xs [&>span]:truncate">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent className="max-h-64">
+                    {tipologiasUnificadas.map((t) => (
+                      <SelectItem key={t} value={t} className="text-xs">
+                        {t}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </div>
             </div>
           </div>

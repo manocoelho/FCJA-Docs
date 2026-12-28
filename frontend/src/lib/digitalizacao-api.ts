@@ -101,6 +101,8 @@ export interface PayloadCapturaBandeja {
   higienizadoDesmetalizado?: boolean;
   sistemaIluminacao?: string;
   padronizarNomesCodearq?: boolean;
+  padronizarPelaSiglaNucleo?: boolean;
+  siglaNucleoPadronizacao?: string;
   redator?: string;
   originador?: string;
   destinatario?: string;

@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import { CheckCircle2, FolderTree, Search, X } from "lucide-react";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
@@ -13,6 +13,7 @@ import { HIERARQUIA_ATIVIDADES } from "./codigos";
 
 type Props = {
   onSelecionar: (codigo: string, descricao: string) => void;
+  codigoInicial?: string | undefined;
   children?: React.ReactNode;
 };
 
@@ -32,7 +33,7 @@ function normalizarTexto(texto: string): string {
     .replace(/[\u0300-\u036f]/g, "");
 }
 
-export function SeletorHierarquico({ onSelecionar, children }: Props) {
+export function SeletorHierarquico({ onSelecionar, codigoInicial, children }: Props) {
   const [funcao, setFuncao] = useState("");
   const [subfuncao, setSubfuncao] = useState("");
   const [atividade, setAtividade] = useState("");
@@ -101,6 +102,17 @@ export function SeletorHierarquico({ onSelecionar, children }: Props) {
     () => codigos.find((c) => c.codigo === codigo) || null,
     [codigos, codigo]
   );
+
+  useEffect(() => {
+    if (!codigoInicial || codigo === codigoInicial) return;
+    const encontrado = indicePlano.find((it) => it.codigo === codigoInicial);
+    if (encontrado) {
+      setFuncao(encontrado.funcao);
+      setSubfuncao(encontrado.subfuncao);
+      setAtividade(encontrado.atividade);
+      setCodigo(encontrado.codigo);
+    }
+  }, [codigoInicial, codigo, indicePlano]);
 
   function aplicarItemBuscaRapida(item: ItemPlanoClassificacao) {
     setFuncao(item.funcao);
@@ -306,9 +318,13 @@ export function SeletorHierarquico({ onSelecionar, children }: Props) {
         </div>
       </div>
 
-      {/* Linha 2: 4. Tipologia Documental (Código PCD - 2 colunas) | 5. Tipologia / Espécie (1 coluna) */}
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-3 items-end">
-        <div className="space-y-1.5 md:col-span-2 min-w-0">
+      {/* Linha 2: 4. Classe / Código PCD (e opcionalmente elemento filho lateral) */}
+      <div
+        className={`grid grid-cols-1 gap-4 ${
+          children ? "md:grid-cols-3" : "md:grid-cols-1"
+        } items-end`}
+      >
+        <div className={`space-y-1.5 ${children ? "md:col-span-2" : ""} min-w-0`}>
           <Label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
             <span
               className={`inline-flex h-4 w-4 items-center justify-center rounded-full text-[10px] font-bold ${
@@ -317,7 +333,7 @@ export function SeletorHierarquico({ onSelecionar, children }: Props) {
             >
               4
             </span>
-            Tipologia Documental (Código de Classificação PCD)
+            Classe / Código do Plano de Classificação (PCD)
           </Label>
           <Select
             disabled={!atividade}
@@ -355,7 +371,7 @@ export function SeletorHierarquico({ onSelecionar, children }: Props) {
           </Select>
         </div>
 
-        <div className="min-w-0 w-full">{children}</div>
+        {children ? <div className="min-w-0 w-full">{children}</div> : null}
       </div>
 
       {/* Barra de Confirmação Visual da Classe Selecionada */}

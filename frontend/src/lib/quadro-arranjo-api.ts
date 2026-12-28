@@ -151,6 +151,31 @@ export async function sugerirNomesLoteCodearq(
   return res.json();
 }
 
+export async function sugerirNomesLoteSiglaNucleo(
+  siglaNucleo: string,
+  arquivos: string[],
+  nucleo = ""
+): Promise<{
+  nucleo: string;
+  siglaBase: string;
+  sequencialInicial: number;
+  sugestoes: Array<{ original: string; padronizadoSiglaNucleo: string }>;
+}> {
+  const res = await fetch(`${API_BASE_URL}/api/arranjo/sugerir-nomes-sigla-nucleo`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...obterHeadersAuth(),
+    },
+    body: JSON.stringify({ siglaNucleo, nucleo, arquivos }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || "Falha ao gerar nomenclatura pela sigla do núcleo.");
+  }
+  return res.json();
+}
+
 export async function salvarControleQualidadeDocumento(
   docId: string,
   dados: {
